@@ -390,3 +390,4 @@ def evaluate_confidence(evidence: EvidenceResult) -> ConfidenceResult:
         explanation=f"Corroborated by {len(sources)} independent evidence sources: {', '.join(sources)}.",
     )
 ```
+
