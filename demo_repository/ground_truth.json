@@ -1,0 +1,49 @@
+[
+  {
+    "id": "ground_truth_001",
+    "algorithm": "RSA",
+    "variant": "2048",
+    "operation": "SIGN",
+    "purpose": "AUTHENTICATION",
+    "file": "auth/auth.py",
+    "expected_status": "ACTIVE"
+  },
+  {
+    "id": "ground_truth_002",
+    "algorithm": "AES",
+    "variant": "256",
+    "operation": "ENCRYPT",
+    "purpose": "DATA_PROTECTION",
+    "file": "payments/payments.py",
+    "expected_status": "ACTIVE"
+  },
+  {
+    "id": "ground_truth_003",
+    "algorithm": "SHA1",
+    "variant": null,
+    "operation": "HASH",
+    "purpose": "LEGACY",
+    "file": "legacy/legacy.py",
+    "expected_status": "ACTIVE"
+  },
+  {
+    "id": "ground_truth_004",
+    "algorithm": "MD5",
+    "variant": null,
+    "operation": "HASH",
+    "purpose": "LEGACY",
+    "file": "legacy/legacy.py",
+    "expected_status": "ACTIVE"
+  },
+  {
+    "id": "ground_truth_005",
+    "algorithm": "TripleDES",
+    "variant": "168",
+    "operation": "ENCRYPT",
+    "purpose": "LEGACY_STORAGE",
+    "file": "legacy/legacy.py",
+    "expected_status": "UNUSED",
+    "expected_risk": "HIGH",
+    "expected_recommendation": "AES-256"
+  }
+]
