@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "scenario": "shadow_crypto",
+  "scenario_type": "SHADOW_CRYPTO",
+  "description": "A small reporting module containing a legacy DES-based archival function that is never invoked by this repository's own active code path. Establishes a controlled case where static discovery should find cryptography that a future runtime observer should not see executed.",
+  "expected_findings": [
+    {
+      "case_id": "shadow_crypto_001",
+      "algorithm": "DES",
+      "variant": "56",
+      "operation": "ENCRYPT",
+      "file": "reporting/report_archive.py",
+      "semantic_role": "legacy report archival encryption (dead code)",
+      "expected_evidence_sources": {
+        "SOURCE_CODE": true,
+        "CONFIGURATION": false,
+        "DEPENDENCY": true,
+        "CERTIFICATE": false,
+        "RUNTIME": false
+      },
+      "runtime_behavior_expectation": {
+        "invoked_by_active_application_flow": false,
+        "expected_to_execute_at_runtime": false,
+        "expected_runtime_observation": false
+      },
+      "notes": "archive_report_legacy() is defined but never called anywhere in this repository. Static discovery is expected to find it via AST analysis without executing any code. DEPENDENCY evidence is expected because requirements.txt declares 'cryptography', which provides DES capability -- this is capability evidence, not proof of execution. No configuration file exists in this scenario, so CONFIGURATION evidence must be absent."
+    }
+  ],
+  "expected_absent": [],
+  "scenario_assertions": {
+    "shadow_crypto_present": true,
+    "active_flow_function": "generate_report_summary",
+    "dormant_function": "archive_report_legacy",
+    "future_use": "This scenario is designed for future runtime and shadow-cryptography detection testing, once a runtime/shadow observer component exists. It demonstrates that a static CryptoFinding can exist with no corresponding runtime evidence.",
+    "caveat": "This scenario establishes only that archive_report_legacy is not called anywhere within this repository's own source code. It does not claim or prove that the function is impossible to invoke by an external caller, dynamic dispatch, reflection, or a test harness outside this repository. No runtime detection is implemented by this scenario or by validate_scenarios.py."
+  }
+}

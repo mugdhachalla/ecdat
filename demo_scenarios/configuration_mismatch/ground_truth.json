@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "scenario": "configuration_mismatch",
+  "scenario_type": "CONFIGURATION_MISMATCH",
+  "description": "An authentication token service that signs tokens with ECDSA in source code, while its deployment configuration (config/service.conf) declares RSA2048 as the standard signature algorithm. Source code and configuration intentionally disagree about which algorithm is authoritative.",
+  "expected_findings": [
+    {
+      "case_id": "configuration_mismatch_001",
+      "algorithm": "ECDSA",
+      "variant": null,
+      "operation": "SIGN",
+      "file": "auth_service/AuthTokenService.java",
+      "semantic_role": "authentication token signing",
+      "expected_evidence_sources": {
+        "SOURCE_CODE": true,
+        "CONFIGURATION": false,
+        "DEPENDENCY": false,
+        "CERTIFICATE": false,
+        "RUNTIME": false
+      },
+      "runtime_behavior_expectation": {
+        "invoked_by_active_application_flow": true,
+        "expected_to_execute_at_runtime": null,
+        "expected_runtime_observation": null
+      },
+      "notes": "ECDSA signing is statically discoverable via Signature.getInstance(\"SHA256withECDSA\"). CONFIGURATION evidence is expected to be ABSENT for this finding: the token 'ECDSA' does not appear anywhere in config/service.conf, so the current ConfigurationEvidenceCollector will not attach any configuration evidence to it. This absence is the scenario's key observable effect, not a defect in the scenario. DEPENDENCY evidence is absent because this scenario has no Python requirements manifest (the current DependencyEvidenceCollector only parses Python-style requirements files, not Java build manifests)."
+    }
+  ],
+  "expected_absent": [
+    {
+      "algorithm": "RSA",
+      "reason": "config/service.conf declares SIGNATURE_ALGORITHM = RSA2048, but no RSA API call exists anywhere in this scenario's source code. Discovery only scans source files (.py/.js/.java), never configuration files, so this configuration line must never produce an RSA CryptoFinding.",
+      "notes": "If a future scanner change caused an RSA finding to appear here, it would indicate that configuration content is incorrectly being treated as source evidence."
+    }
+  ],
+  "scenario_assertions": {
+    "mismatch_exists": true,
+    "source_declared_algorithm": "ECDSA",
+    "configuration_declared_algorithm": "RSA",
+    "configuration_declared_variant": "2048",
+    "configuration_setting": {
+      "file": "config/service.conf",
+      "section": "cryptography",
+      "key": "SIGNATURE_ALGORITHM",
+      "value": "RSA2048"
+    },
+    "current_evidence_engine_behavior": "The ConfigurationEvidenceCollector only emits an evidence item when a configuration setting textually matches the algorithm of an EXISTING CryptoFinding. Because no RSA CryptoFinding exists (RSA never appears in source) and the token 'ECDSA' does not appear anywhere in service.conf, this scenario's mismatch currently surfaces as zero CONFIGURATION evidence items attached to the ECDSA finding, rather than as an explicit contradicting evidence item. The RSA2048 configuration setting remains an orphan signal not attached to any finding.",
+    "future_use": "This scenario is intended for future evidence-conflict and configuration-drift detection work, once the Evidence Layer or a downstream component gains the ability to represent cross-source disagreement explicitly (e.g. an EvidencePolarity.CONTRADICTS observation). It is a controlled input for that future capability, not a demonstration that conflict detection already exists.",
+    "not_yet_implemented": "Explicit contradiction/conflict evidence generation between differing SOURCE_CODE and CONFIGURATION algorithms is not implemented anywhere in the current Evidence Layer. The Confidence Engine's Dempster-Shafer conflict math (K, conflicted flag) is fully implemented and tested, but it operates on whatever EvidenceItems it is given -- it has nothing to combine here because only one evidence source (SOURCE_CODE) is ever produced for the ECDSA finding in this scenario."
+  }
+}
