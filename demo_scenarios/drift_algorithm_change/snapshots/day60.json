@@ -1,0 +1,30 @@
+{
+  "snapshot_id": "snap_cc30cadf5c65",
+  "captured_at": "2026-03-01T00:00:00+00:00",
+  "observations": [
+    {
+      "id": "runtime_a0185c986556",
+      "endpoint": "api.internal-demo.local:8443",
+      "tls_version": "TLSv1.2",
+      "cipher_suite": "ECDHE-ECDSA-AES256-GCM-SHA384",
+      "certificate_subject": null,
+      "certificate_issuer": null,
+      "certificate_fingerprint": "fp_algo_v2",
+      "certificate_not_before": null,
+      "certificate_not_after": null,
+      "key_type": "EC",
+      "key_size": null,
+      "signature_algorithm": null,
+      "derived_algorithms": [
+        "AES",
+        "ECDH",
+        "ECDSA",
+        "SHA384"
+      ],
+      "unavailable_fields": [],
+      "observed_at": "2026-03-01T00:00:00+00:00",
+      "observer_name": "stdlib_ssl_tls_observer"
+    }
+  ],
+  "model_version": "ECDAT_RUNTIME_V1"
+}

@@ -1,0 +1,28 @@
+{
+  "snapshot_id": "snap_2b941f62010d",
+  "captured_at": "2026-01-01T00:00:00+00:00",
+  "observations": [
+    {
+      "id": "runtime_ef97fbcb916f",
+      "endpoint": "legacy.internal-demo.local:8443",
+      "tls_version": "TLSv1.0",
+      "cipher_suite": "AES256-SHA",
+      "certificate_subject": null,
+      "certificate_issuer": null,
+      "certificate_fingerprint": "fp_tls_stable",
+      "certificate_not_before": null,
+      "certificate_not_after": null,
+      "key_type": "RSA",
+      "key_size": null,
+      "signature_algorithm": null,
+      "derived_algorithms": [
+        "AES",
+        "SHA1"
+      ],
+      "unavailable_fields": [],
+      "observed_at": "2026-01-01T00:00:00+00:00",
+      "observer_name": "stdlib_ssl_tls_observer"
+    }
+  ],
+  "model_version": "ECDAT_RUNTIME_V1"
+}

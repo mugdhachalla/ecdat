@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "scenario": "drift_certificate_change",
+  "scenario_type": "DRIFT",
+  "description": "Two committed RuntimeSnapshots of the same endpoint representing an annual certificate rotation: same algorithm, same key type, same cipher suite, but a different certificate fingerprint -- isolating a pure certificate-identity change from any cryptographic algorithm change.",
+  "expected_findings": [],
+  "expected_absent": [],
+  "scenario_assertions": {
+    "endpoint": "payments.internal-demo.local:8443",
+    "day1_snapshot": "snapshots/day1.json",
+    "day60_snapshot": "snapshots/day60.json",
+    "day1_certificate_fingerprint": "fp_cert_v1_2026",
+    "day60_certificate_fingerprint": "fp_cert_v2_2027",
+    "expected_drift_types": ["CERTIFICATE_CHANGED"],
+    "expected_absent_drift_types": ["ALGORITHM_CHANGED", "KEY_TYPE_CHANGED", "TLS_VERSION_CHANGED", "CIPHER_SUITE_CHANGED", "ENDPOINT_APPEARED", "ENDPOINT_DISAPPEARED"],
+    "explanation": "DriftEngine.diff(day1, day60) must report exactly one drift type -- CERTIFICATE_CHANGED -- and nothing else. The cipher suite, derived algorithms, and key type are identical between the two snapshots; only the certificate fingerprint differs, representing a routine renewal rather than a cryptographic configuration change."
+  }
+}

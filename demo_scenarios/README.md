@@ -31,6 +31,10 @@ wrong, not just confirm that it runs.
 | [`shadow_crypto/`](shadow_crypto/README.md) | Cryptography that exists in source but is never invoked -- a controlled input for future runtime/shadow-detection work. |
 | [`configuration_mismatch/`](configuration_mismatch/README.md) | Source code and configuration deliberately disagreeing about which algorithm is authoritative -- a controlled input for future evidence-conflict work. |
 | [`dependency_only/`](dependency_only/README.md) | A declared dependency that provides capability for an algorithm never actually used in source -- verifies DEPENDENCY evidence is never mistaken for proof of usage. |
+| [`runtime_corroborated/`](runtime_corroborated/README.md) | Static RSA/AES findings plus a real, committed TLS handshake observation that corroborates both -- the positive case for the Runtime Observation + Comparison track. |
+| [`drift_algorithm_change/`](drift_algorithm_change/README.md) | Two snapshots of the same endpoint where the certificate's authentication algorithm changed (RSA -> ECDSA) while the TLS version stayed the same. |
+| [`drift_certificate_change/`](drift_certificate_change/README.md) | Two snapshots showing a routine certificate rotation, isolated from any algorithm or protocol change. |
+| [`drift_tls_config_change/`](drift_tls_config_change/README.md) | Two snapshots showing a TLS protocol upgrade (TLS 1.0 -> 1.3), isolated from any certificate-identity change. |
 
 ## Ground truth design
 

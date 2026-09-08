@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0",
+  "scenario": "runtime_corroborated",
+  "scenario_type": "RUNTIME_CORROBORATED",
+  "description": "A small service using RSA 2048 for authentication signing and AES-256 for session encryption -- the same algorithm pair a TLS server negotiating ECDHE-RSA-AES256-GCM-SHA384 would use. Establishes a controlled case where a committed runtime observation corroborates both static findings.",
+  "expected_findings": [
+    {
+      "case_id": "runtime_corroborated_001",
+      "algorithm": "RSA",
+      "variant": "2048",
+      "operation": "SIGN",
+      "file": "service/app.py",
+      "semantic_role": "authentication token signing",
+      "expected_evidence_sources": {
+        "SOURCE_CODE": true,
+        "CONFIGURATION": false,
+        "DEPENDENCY": true,
+        "CERTIFICATE": false,
+        "RUNTIME": false
+      },
+      "notes": "RUNTIME evidence is expected false here because the existing Evidence pipeline does not yet consume runtime observations -- this scenario's runtime corroboration is demonstrated separately via ComparisonEngine against runtime_fixture/observation.json, not via the Evidence layer."
+    },
+    {
+      "case_id": "runtime_corroborated_002",
+      "algorithm": "AES",
+      "variant": "256",
+      "operation": "ENCRYPT",
+      "file": "service/app.py",
+      "semantic_role": "session data encryption",
+      "expected_evidence_sources": {
+        "SOURCE_CODE": true,
+        "CONFIGURATION": false,
+        "DEPENDENCY": true,
+        "CERTIFICATE": false,
+        "RUNTIME": false
+      },
+      "notes": "See runtime_corroborated_001 -- same RUNTIME-evidence caveat applies."
+    }
+  ],
+  "expected_absent": [],
+  "scenario_assertions": {
+    "runtime_comparison_expected": true,
+    "fixture_snapshot_file": "runtime_fixture/snapshot.json",
+    "fixture_observation_derived_algorithms": ["AES", "ECDH", "RSA", "SHA384"],
+    "expected_comparison_outcome_for_runtime_corroborated_001": "CORROBORATED",
+    "expected_comparison_outcome_for_runtime_corroborated_002": "CORROBORATED",
+    "explanation": "runtime_fixture/observation.json was captured from a real, local TLS 1.2 handshake negotiating ECDHE-RSA-AES256-GCM-SHA384. Its derived_algorithms tuple (AES, ECDH, RSA, SHA384) includes both RSA and AES, so ComparisonEngine.compare() against the two static findings above must return CORROBORATED for both -- a single real observation corroborating two independent findings, because a TLS handshake's cipher suite carries both the certificate's authentication algorithm and the record-layer cipher at once."
+  }
+}

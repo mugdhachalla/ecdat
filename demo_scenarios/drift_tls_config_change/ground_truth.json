@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "scenario": "drift_tls_config_change",
+  "scenario_type": "DRIFT",
+  "description": "Two committed RuntimeSnapshots of the same endpoint representing a protocol upgrade: TLS 1.0 with a legacy cipher on day 1, TLS 1.3 with a modern cipher on a later day, while the certificate itself is unchanged -- isolating a TLS configuration/protocol change from any certificate-identity change.",
+  "expected_findings": [],
+  "expected_absent": [],
+  "scenario_assertions": {
+    "endpoint": "legacy.internal-demo.local:8443",
+    "day1_snapshot": "snapshots/day1.json",
+    "day60_snapshot": "snapshots/day60.json",
+    "day1_tls_version": "TLSv1.0",
+    "day60_tls_version": "TLSv1.3",
+    "day1_cipher_suite": "AES256-SHA",
+    "day60_cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "expected_drift_types": ["TLS_VERSION_CHANGED", "CIPHER_SUITE_CHANGED", "ALGORITHM_CHANGED"],
+    "expected_absent_drift_types": ["CERTIFICATE_CHANGED", "KEY_TYPE_CHANGED", "ENDPOINT_APPEARED", "ENDPOINT_DISAPPEARED"],
+    "explanation": "DriftEngine.diff(day1, day60) must report TLS_VERSION_CHANGED, CIPHER_SUITE_CHANGED, and ALGORITHM_CHANGED (the legacy suite's implicit SHA-1 MAC becomes SHA-384). CERTIFICATE_CHANGED must NOT appear -- both snapshots carry the same certificate fingerprint, representing a server reconfigured to speak a newer TLS protocol without rotating its certificate."
+  }
+}
