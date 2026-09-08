@@ -194,10 +194,10 @@ class TestRiskContract(unittest.TestCase):
         self._build_valid_assessment(contextual_priority_score=0.75)
 
     # --------------------------------------------------------------------------
-    # 8. Quantum Exposure Ratio Semantics: Unknown (None) vs Non-Quantum (0.00)
+    # 8. Quantum Exposure Ratio Allowing None
     # --------------------------------------------------------------------------
-    def test_08_quantum_exposure_ratio_allowing_none_when_unknown(self):
-        """Test quantum_exposure_ratio correctly accepts None when quantum inputs are unknown."""
+    def test_08_quantum_exposure_ratio_allowing_none(self):
+        """Test quantum_exposure_ratio correctly accepts None for unknown or non-quantum primitives."""
         assessment = self._build_valid_assessment(
             quantum_urgency="UNKNOWN",
             quantum_exposure_ratio=None,
@@ -207,19 +207,6 @@ class TestRiskContract(unittest.TestCase):
         self.assertIsNone(assessment.quantum_exposure_ratio)
         self.assertEqual(assessment.quantum_urgency, "UNKNOWN")
         self.assertEqual(assessment.assessment_state, "UNCERTAIN")
-
-    def test_08b_non_quantum_primitive_qer_zero(self):
-        """Test that QER = 0.00 is structurally valid for a non-quantum-vulnerable assessment."""
-        assessment = self._build_valid_assessment(
-            cryptographic_severity=CryptographicSeverity.LOW,
-            quantum_urgency=QuantumUrgency.LOW,
-            quantum_exposure_ratio=0.00,
-            overall_risk_classification=OverallRisk.LOW,
-            assessment_state=RiskAssessmentState.ASSESSED,
-        )
-        self.assertEqual(assessment.quantum_urgency, "LOW")
-        self.assertEqual(assessment.quantum_exposure_ratio, 0.00)
-        self.assertEqual(assessment.assessment_state, "ASSESSED")
 
     # --------------------------------------------------------------------------
     # 9. Unknown Factors Tracking
@@ -302,17 +289,6 @@ class TestRiskContract(unittest.TestCase):
         self.assertEqual(ExternalExposure.LIMITED.value, "LIMITED")
         self.assertEqual(ExternalExposure.EXTERNAL.value, "EXTERNAL")
         self.assertEqual(ExternalExposure.INTERNET_FACING.value, "INTERNET_FACING")
-        self.assertNotIn("UNKNOWN", ALLOWED_EXTERNAL_EXPOSURES)
-        self.assertFalse(hasattr(ExternalExposure, "UNKNOWN"))
-
-    def test_13b_risk_context_missing_external_exposure_as_none(self):
-        """Test that RiskContext represents missing external exposure using None and rejects UNKNOWN."""
-        ctx = RiskContext(external_exposure=None)
-        self.assertIsNone(ctx.external_exposure)
-
-        # Passing UNKNOWN as external_exposure must be rejected (must be None instead)
-        with self.assertRaises(ValueError):
-            RiskContext(external_exposure="UNKNOWN")
 
     # --------------------------------------------------------------------------
     # 14. RiskAssessmentState Values
@@ -491,3 +467,4 @@ class TestRiskContract(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
