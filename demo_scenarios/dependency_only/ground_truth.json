@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0",
+  "scenario": "dependency_only",
+  "scenario_type": "DEPENDENCY_ONLY",
+  "description": "A file-integrity utility that declares the 'cryptography' library as a dependency but only ever performs a SHA-256 hash. The 'cryptography' library provides capability for several other algorithms (RSA, AES, TripleDES, DES, MD5, SHA1, ECDSA, ECDH) that this scenario's source code never actually uses. Tests that DEPENDENCY_CAPABILITY evidence is never mistaken for proof of algorithm usage.",
+  "expected_findings": [
+    {
+      "case_id": "dependency_only_001",
+      "algorithm": "SHA256",
+      "variant": null,
+      "operation": "HASH",
+      "file": "checksum/file_integrity.py",
+      "semantic_role": "uploaded file checksum",
+      "expected_evidence_sources": {
+        "SOURCE_CODE": true,
+        "CONFIGURATION": false,
+        "DEPENDENCY": true,
+        "CERTIFICATE": false,
+        "RUNTIME": false
+      },
+      "runtime_behavior_expectation": {
+        "invoked_by_active_application_flow": true,
+        "expected_to_execute_at_runtime": true,
+        "expected_runtime_observation": null
+      },
+      "notes": "SHA256 is the one algorithm actually used in this scenario's source code, and it is a genuine capability of the declared 'cryptography' dependency. This is a control case showing DEPENDENCY evidence attached correctly to real usage, in contrast to the dependency_only_002 negative case below."
+    }
+  ],
+  "expected_absent": [
+    {
+      "algorithm": "RSA",
+      "reason": "requirements.txt declares 'cryptography>=41.0.0', which provides RSA capability, but no RSA API call exists anywhere in this scenario's source code.",
+      "notes": "This is the primary negative case for this scenario. If a future scanner or evaluator reported an RSA finding here, or treated the RSA dependency capability as proof of RSA usage, that would be a false positive and a violation of ECDAT's evidence semantics."
+    },
+    {
+      "algorithm": "AES",
+      "reason": "The 'cryptography' dependency provides AES capability, but no AES API call exists anywhere in this scenario's source code.",
+      "notes": "Secondary negative case reinforcing the capability-vs-usage distinction."
+    },
+    {
+      "algorithm": "TripleDES",
+      "reason": "The 'cryptography' dependency provides TripleDES capability, but no TripleDES API call exists anywhere in this scenario's source code.",
+      "notes": "Secondary negative case."
+    },
+    {
+      "algorithm": "MD5",
+      "reason": "The 'cryptography' dependency's capability set includes MD5 (via the broader LIBRARY_CAPABILITIES mapping), but no MD5 API call exists anywhere in this scenario's source code.",
+      "notes": "Secondary negative case."
+    },
+    {
+      "algorithm": "ECDSA",
+      "reason": "The 'cryptography' dependency provides ECDSA capability, but no ECDSA API call exists anywhere in this scenario's source code.",
+      "notes": "Secondary negative case."
+    }
+  ],
+  "scenario_assertions": {
+    "declared_dependency": "cryptography>=41.0.0",
+    "dependency_capabilities_per_current_mapping": ["RSA", "AES", "TripleDES", "DES", "SHA1", "MD5", "SHA256", "ECDSA", "ECDH"],
+    "algorithms_actually_used_in_source": ["SHA256"],
+    "algorithms_with_capability_but_no_usage": ["RSA", "AES", "TripleDES", "DES", "MD5", "SHA1", "ECDSA", "ECDH"],
+    "principle_under_test": "DEPENDENCY evidence must represent library capability, not proof of algorithm usage (see docs/contracts/evidence_confidence_contract.md, Section 7 and Section 11). A correct evaluator must never conclude that RSA (or any other unused algorithm the dependency could provide) is actually used in this scenario merely because 'cryptography' is declared as a dependency."
+  }
+}
