@@ -23,6 +23,48 @@ def _default_iso_clock() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _matches_certificate_key_type(finding: CryptoFinding, obs: RuntimeObservation) -> bool:
+    """
+    Check if the certificate's public key type corroborates an authentication/signature finding.
+
+    TLS certificate key types corroborate authentication/signature operations (SIGN, VERIFY,
+    or purpose AUTHENTICATION), but never unrelated algorithms (e.g. AES) or unrelated operations
+    (e.g. ENCRYPT/DECRYPT).
+    """
+    if not obs.key_type:
+        return False
+
+    if finding.operation in ("ENCRYPT", "DECRYPT", "HASH"):
+        return False
+
+    is_auth_related = (
+        finding.operation in ("SIGN", "VERIFY")
+        or finding.purpose == "AUTHENTICATION"
+        or getattr(finding, "category", None) == "AUTHENTICATION"
+    )
+    if not is_auth_related:
+        return False
+
+    algo = str(finding.algorithm).strip().upper()
+    kt = str(obs.key_type).strip().upper()
+
+    if algo == "RSA" and kt == "RSA":
+        return True
+    if algo in ("ECDSA", "EC") and kt in ("EC", "ECDSA"):
+        return True
+    if algo == "DSA" and kt == "DSA":
+        return True
+
+    return False
+
+
+def _observation_corroborates(obs: RuntimeObservation, finding: CryptoFinding) -> bool:
+    """True if observation derived algorithms or certificate key type corroborate the finding."""
+    if finding.algorithm in obs.derived_algorithms:
+        return True
+    return _matches_certificate_key_type(finding, obs)
+
+
 class ComparisonEngine(ComparisonStrategy):
     """Table-driven scope check (RuntimeObservabilityPolicy) + algorithm-token matching."""
 
@@ -72,7 +114,7 @@ class ComparisonEngine(ComparisonStrategy):
                 continue
 
             matching_observation = next(
-                (obs for obs in observations if finding.algorithm in obs.derived_algorithms), None
+                (obs for obs in observations if _observation_corroborates(obs, finding)), None
             )
             if matching_observation is not None:
                 yield RuntimeComparisonResult(
@@ -95,18 +137,24 @@ class ComparisonEngine(ComparisonStrategy):
 
     def _find_unmapped_observations(self, findings, observations):
         in_scope_algorithms = {
-            f.algorithm for f in findings if self._policy.is_in_scope(f.algorithm, f.operation, f.purpose)
+            f.algorithm.upper() for f in findings if self._policy.is_in_scope(f.algorithm, f.operation, f.purpose)
         }
         for obs in observations:
             if not obs.derived_algorithms:
                 continue
-            if not (set(obs.derived_algorithms) & in_scope_algorithms):
-                yield RuntimeComparisonResult(
-                    finding_id=None,
-                    observation_id=obs.id,
-                    outcome=ComparisonOutcome.RUNTIME_ONLY_UNMAPPED.value,
-                    explanation=(
-                        f"Observed {obs.derived_algorithms} at {obs.endpoint} with no corresponding "
-                        f"in-scope static finding."
-                    ),
-                )
+            seen = set()
+            for algo in obs.derived_algorithms:
+                algo_upper = str(algo).strip().upper()
+                if algo_upper in seen:
+                    continue
+                seen.add(algo_upper)
+                if algo_upper not in in_scope_algorithms:
+                    yield RuntimeComparisonResult(
+                        finding_id=None,
+                        observation_id=obs.id,
+                        outcome=ComparisonOutcome.RUNTIME_ONLY_UNMAPPED.value,
+                        explanation=(
+                            f"Observed {algo} at {obs.endpoint} with no corresponding "
+                            f"in-scope static finding."
+                        ),
+                    )

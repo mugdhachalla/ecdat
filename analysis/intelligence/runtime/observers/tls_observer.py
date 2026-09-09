@@ -53,23 +53,12 @@ class StdlibSSLTLSObserver(RuntimeObserverStrategy):
         return ctx
 
     def observe(self, endpoint: str, timeout: float = 5.0) -> RuntimeObservation:
-        host, port_str = endpoint.rsplit(":", 1)
         observed_at = self._clock()
+        safe_endpoint = endpoint if (endpoint and str(endpoint).strip()) else "malformed_endpoint"
 
-        try:
-            ctx = self._ssl_context_factory()
-            with socket.create_connection((host, int(port_str)), timeout=timeout) as sock:
-                with ctx.wrap_socket(sock, server_hostname=host) as ssock:
-                    tls_version = ssock.version()
-                    cipher = ssock.cipher()  # (name, protocol, secret_bits) or None
-                    der = ssock.getpeercert(binary_form=True)
-                    cert_dict = ssock.getpeercert() or {}
-        except (OSError, ssl.SSLError):
-            # One unreachable endpoint must not raise -- record a fully
-            # unavailable observation instead so a caller observing several
-            # endpoints in one pass isn't aborted by a single failure.
+        def _unavailable() -> RuntimeObservation:
             return RuntimeObservation.create(
-                endpoint=endpoint,
+                endpoint=safe_endpoint,
                 tls_version=None,
                 cipher_suite=None,
                 cert_fields={},
@@ -79,11 +68,38 @@ class StdlibSSLTLSObserver(RuntimeObserverStrategy):
                 observer_name=self.observer_name,
             )
 
+        try:
+            if not endpoint or not str(endpoint).strip() or ":" not in endpoint:
+                return _unavailable()
+            host, port_str = endpoint.rsplit(":", 1)
+            host = host.strip()
+            if not host:
+                return _unavailable()
+            port = int(port_str)
+            if not (1 <= port <= 65535):
+                return _unavailable()
+
+            ctx = self._ssl_context_factory()
+            with socket.create_connection((host, port), timeout=timeout) as sock:
+                with ctx.wrap_socket(sock, server_hostname=host) as ssock:
+                    tls_version = ssock.version()
+                    cipher = ssock.cipher()  # (name, protocol, secret_bits) or None
+                    der = ssock.getpeercert(binary_form=True)
+                    cert_dict = ssock.getpeercert() or {}
+        except (OSError, ssl.SSLError, ValueError):
+            # One unreachable or malformed endpoint must not raise -- record a fully
+            # unavailable observation instead so a caller observing several
+            # endpoints in one pass isn't aborted by a single failure.
+            return _unavailable()
+
         cipher_name = cipher[0] if cipher else None
-        parsed_cert = self._cert_parser.parse(der, cert_dict)
+        try:
+            parsed_cert = self._cert_parser.parse(der, cert_dict)
+        except Exception:
+            return _unavailable()
 
         return RuntimeObservation.create(
-            endpoint=endpoint,
+            endpoint=safe_endpoint,
             tls_version=tls_version,
             cipher_suite=cipher_name,
             cert_fields=parsed_cert.to_dict(),

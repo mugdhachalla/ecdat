@@ -112,5 +112,49 @@ class TestStdlibSSLTLSObserverDependencyInjection(unittest.TestCase):
         self.assertEqual(obs.observed_at, "2026-01-01T00:00:00+00:00")
 
 
+class TestStdlibSSLTLSObserverMalformedEndpoints(unittest.TestCase):
+    """Malformed endpoints must degrade gracefully to unavailable observations, never raise."""
+
+    def setUp(self):
+        self.observer = StdlibSSLTLSObserver(clock=lambda: "2026-01-01T00:00:00+00:00")
+
+    def _assert_unavailable(self, obs, expected_endpoint=None):
+        if expected_endpoint:
+            self.assertEqual(obs.endpoint, expected_endpoint)
+        self.assertIsNone(obs.tls_version)
+        self.assertIsNone(obs.cipher_suite)
+        self.assertEqual(obs.unavailable_fields, (UNAVAILABLE_ALL,))
+        self.assertEqual(obs.derived_algorithms, ())
+        self.assertTrue(obs.verify_id())
+
+    def test_endpoint_missing_port(self):
+        obs = self.observer.observe("example.com")
+        self._assert_unavailable(obs, "example.com")
+
+    def test_endpoint_non_numeric_port(self):
+        obs = self.observer.observe("example.com:abc")
+        self._assert_unavailable(obs, "example.com:abc")
+
+    def test_endpoint_empty_host(self):
+        obs = self.observer.observe(":443")
+        self._assert_unavailable(obs, ":443")
+
+    def test_endpoint_empty_string(self):
+        obs = self.observer.observe("")
+        self._assert_unavailable(obs)
+
+    def test_endpoint_port_zero(self):
+        obs = self.observer.observe("example.com:0")
+        self._assert_unavailable(obs, "example.com:0")
+
+    def test_endpoint_port_out_of_range(self):
+        obs = self.observer.observe("example.com:70000")
+        self._assert_unavailable(obs, "example.com:70000")
+
+    def test_endpoint_negative_port(self):
+        obs = self.observer.observe("example.com:-1")
+        self._assert_unavailable(obs, "example.com:-1")
+
+
 if __name__ == "__main__":
     unittest.main()
