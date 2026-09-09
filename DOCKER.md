@@ -149,3 +149,17 @@ root — if you've added a new backend dependency, add it there too, then
 Check `docker compose logs backend` for a crash, and confirm
 `ECDAT_CORS_ORIGINS` in `docker-compose.yml` includes the frontend's actual
 origin (`http://localhost:3000` by default).
+
+**The same repository shows up twice on the Inventory page**
+`data/ecdat.db` is shared (via the bind mount) between however you run the
+backend — a repository's identity includes its *absolute* path, and that
+path resolves differently depending on where the scan was triggered from:
+`/Users/you/.../demo_scenarios/x` if you ran `python3 -m analysis...` or
+`pytest` directly on your host, versus `/app/demo_scenarios/x` if the scan
+went through the containerized backend (`docker compose`). Scanning the
+same repository from both contexts against the same database file creates
+two separate repository rows for what is logically one repository. This
+isn't a bug in the container setup — it's what you get from deliberately
+sharing state between host and container runs. Pick one context per
+database (container-only is simplest once you're using Docker), or reset
+the database between them: `rm data/ecdat.db .ecdat -rf`.
