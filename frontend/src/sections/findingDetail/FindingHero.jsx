@@ -52,7 +52,8 @@ export function FindingHero({ detail }) {
           <span className="text-ink-faint">→</span>
           <span className="text-ink-secondary">{enumLabel(pqc.migration_strategy)}</span>
           {pqc.migration_priority !== "NOT_APPLICABLE" && (
-            <span className="ml-auto">
+            <span className="ml-auto flex items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-severity-high">Migration Required</span>
               <SeverityBadge value={pqc.migration_priority} />
             </span>
           )}

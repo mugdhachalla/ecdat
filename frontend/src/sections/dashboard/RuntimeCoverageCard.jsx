@@ -1,4 +1,4 @@
-import { Card, CardBody, SectionHeader, LoadingState, EmptyState } from "../../components/primitives";
+import { Card, CardBody, SectionHeader, SectionLink, LoadingState, EmptyState } from "../../components/primitives";
 import { useRuntimeSnapshots } from "../../hooks/useRuntimeSnapshots";
 import { formatNumber } from "../../utils/format";
 
@@ -17,7 +17,11 @@ export function RuntimeCoverageCard() {
   return (
     <Card>
       <CardBody>
-        <SectionHeader title="Runtime Coverage" description="Captured TLS observation snapshots (SnapshotStore)" />
+        <SectionHeader
+          title="Runtime Coverage"
+          description="Captured TLS observation snapshots (SnapshotStore)"
+          right={<SectionLink to="/runtime">View Runtime</SectionLink>}
+        />
         {status === "loading" && <LoadingState rows={2} />}
         {status === "error" && (
           <p className="text-sm text-ink-muted">Runtime snapshot data unavailable ({error?.message ?? "unknown error"}).</p>

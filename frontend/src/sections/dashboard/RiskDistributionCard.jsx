@@ -1,4 +1,4 @@
-import { Card, CardBody, SectionHeader } from "../../components/primitives";
+import { Card, CardBody, SectionHeader, SectionLink } from "../../components/primitives";
 import { DistributionBarList } from "../../components/charts/DistributionBarList";
 import { enumLabel, formatNumber } from "../../utils/format";
 
@@ -8,7 +8,11 @@ export function RiskDistributionCard({ summary }) {
   return (
     <Card>
       <CardBody>
-        <SectionHeader title="Risk Distribution" description="Latest RiskAssessment.overall_risk_classification per finding" />
+        <SectionHeader
+          title="Risk Distribution"
+          description="Latest RiskAssessment.overall_risk_classification per finding"
+          right={<SectionLink to="/findings">View Findings</SectionLink>}
+        />
         <DistributionBarList data={summary.risk_distribution} toneFor={(label) => RISK_TONE[label] ?? "unknown"} labelFor={enumLabel} />
         {summary.not_yet_assessed > 0 && (
           <p className="mt-3 text-xs text-ink-muted">
