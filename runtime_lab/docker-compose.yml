@@ -1,0 +1,14 @@
+services:
+  tls12-service:
+    build: ./tls12-service
+    ports:
+      - "8443:443"
+    volumes:
+      - ./certs/tls12:/etc/nginx/certs:ro
+
+  tls13-service:
+    build: ./tls13-service
+    ports:
+      - "8444:443"
+    volumes:
+      - ./certs/tls13:/etc/nginx/certs:ro
