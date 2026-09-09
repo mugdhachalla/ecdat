@@ -1,0 +1,33 @@
+# Full ECDAT stack: backend API, frontend, and the runtime_lab TLS demo
+# services (included, not duplicated -- see runtime_lab/docker-compose.yml
+# and runtime_lab/README.md for what those two services are and why they
+# exist). One command brings up the whole application:
+#
+#   ./runtime_lab/certs/generate_certs.sh   # once, before first run
+#   docker compose up -d --build
+#
+# Frontend: http://localhost:3000
+# Backend:  http://localhost:8000  (docs at /docs)
+include:
+  - runtime_lab/docker-compose.yml
+
+services:
+  backend:
+    build: .
+    ports:
+      - "8000:8000"
+    # Bind-mounts the real repository so the API can scan real
+    # repository_path values (demo_scenarios/, demo_repository/, etc.) and
+    # persist data/ecdat.db and .ecdat/ snapshots straight back to the host
+    # -- the same local-first behavior as running it outside Docker.
+    volumes:
+      - .:/app
+    environment:
+      ECDAT_CORS_ORIGINS: "http://localhost:3000,http://127.0.0.1:3000"
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
