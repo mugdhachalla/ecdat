@@ -13,7 +13,7 @@ import { formatBeliefScore } from "../../utils/format";
  */
 export function ConfidenceSection({ risk }) {
   return (
-    <Card>
+    <Card id="finding-section-3">
       <CardBody>
         <SectionHeader index={3} title="Confidence" description="Dempster-Shafer evidential Belief in this finding, not a calibrated probability" />
 

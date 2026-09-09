@@ -16,7 +16,7 @@ import { formatNumber, enumLabel } from "../../utils/format";
 export function RiskSection({ risk }) {
   if (!risk) {
     return (
-      <Card>
+      <Card id="finding-section-4">
         <CardBody>
           <SectionHeader index={4} title="Risk" description="ECDAT_RISK_V1 assessment" />
           <p className="text-sm text-ink-muted">This finding has not been risk-assessed yet.</p>

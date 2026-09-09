@@ -17,11 +17,17 @@ export function RuntimeOverview({ snapshotCount, runtimeStatuses }) {
   const noCoverage = runtimeStatuses.filter((r) => r.runtime.outcome === "NO_RUNTIME_COVERAGE").length;
 
   return (
-    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-      <MetricCard label="Snapshots Captured" value={snapshotCount} />
-      <MetricCard label="Corroborated" value={corroborated} caption={`of ${runtimeStatuses.length} findings shown`} accent="accent" />
-      <MetricCard label="Shadow" value={shadow} caption={`of ${runtimeStatuses.length} findings shown`} accent={shadow > 0 ? "high" : "neutral"} />
-      <MetricCard label="No Runtime Coverage" value={noCoverage} caption={`of ${runtimeStatuses.length} findings shown`} />
+    <div>
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <MetricCard label="Snapshots Captured" value={snapshotCount} />
+        <MetricCard label="Corroborated" value={corroborated} caption={`of ${runtimeStatuses.length} findings shown`} accent="accent" />
+        <MetricCard label="Shadow" value={shadow} caption={`of ${runtimeStatuses.length} findings shown`} accent={shadow > 0 ? "high" : "neutral"} />
+        <MetricCard label="No Runtime Coverage" value={noCoverage} caption={`of ${runtimeStatuses.length} findings shown`} />
+      </div>
+      <p className="mt-3 text-xs text-ink-faint">
+        Runtime evidence corroborates or qualifies static findings — it does not prove absence of usage. Shadow and No Coverage findings
+        may still be actively used through paths this runtime observation did not exercise.
+      </p>
     </div>
   );
 }

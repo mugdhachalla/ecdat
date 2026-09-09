@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { AppShell } from "../components/layout/AppShell";
 import {
   PageHeader,
@@ -15,7 +15,7 @@ import {
 import { useFindings } from "../hooks/useFindings";
 import { FindingsFilterBar } from "../sections/findings/FindingsFilterBar";
 import { PaginationBar } from "../sections/findings/PaginationBar";
-import { formatLocation } from "../utils/format";
+import { formatLocation, enumLabel } from "../utils/format";
 
 const BASE_DEFAULT_FILTERS = { page: 1, page_size: 25, sort_by: "finding_id", sort_dir: "asc" };
 
@@ -29,6 +29,11 @@ const BASE_DEFAULT_FILTERS = { page: 1, page_size: 25, sort_by: "finding_id", so
  * quantum_vulnerability_status=QUANTUM_VULNERABLE) without duplicating the
  * table/pagination/loading logic -- it is merged into every request and is
  * not user-editable via the filter bar.
+ *
+ * A `?risk=HIGH`-style query param (from e.g. the Dashboard's "Needs
+ * Attention" links) seeds the initial `overall_risk_classification` filter
+ * -- this only changes which real backend filter is pre-selected, it does
+ * not add a new filter dimension or any client-side risk logic.
  */
 export function FindingsListPage({
   eyebrow = "Cryptographic Inventory",
@@ -36,7 +41,14 @@ export function FindingsListPage({
   description = "GET /api/v1/findings — every column is a backend value; sorting/filtering happens server-side.",
   presetFilters = {},
 }) {
-  const [filters, setFilters] = useState({ ...BASE_DEFAULT_FILTERS, ...presetFilters });
+  const [searchParams] = useSearchParams();
+  const riskFromUrl = searchParams.get("risk");
+
+  const [filters, setFilters] = useState({
+    ...BASE_DEFAULT_FILTERS,
+    ...(riskFromUrl ? { overall_risk_classification: riskFromUrl } : {}),
+    ...presetFilters,
+  });
   const navigate = useNavigate();
   const { status, data, error, reload } = useFindings({ ...filters, ...presetFilters });
 
@@ -74,6 +86,26 @@ export function FindingsListPage({
       render: (row) =>
         row.latest_quantum_vulnerability_status ? (
           <QuantumStatusBadge value={row.latest_quantum_vulnerability_status} />
+        ) : (
+          <span className="text-ink-faint">—</span>
+        ),
+    },
+    {
+      key: "pqc_action",
+      header: "PQC Action",
+      render: (row) =>
+        row.latest_recommended_action ? (
+          <span className="text-ink-secondary">{enumLabel(row.latest_recommended_action)}</span>
+        ) : (
+          <span className="text-ink-faint">—</span>
+        ),
+    },
+    {
+      key: "migration_priority",
+      header: "Migration Priority",
+      render: (row) =>
+        row.latest_migration_priority && row.latest_migration_priority !== "NOT_APPLICABLE" ? (
+          <SeverityBadge value={row.latest_migration_priority} />
         ) : (
           <span className="text-ink-faint">—</span>
         ),

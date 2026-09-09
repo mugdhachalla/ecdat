@@ -26,7 +26,7 @@ export function UncertaintySection({ risk, pqc, migration }) {
   const isFullyResolved = unknownFactors.length === 0 && flags.length === 0 && risk && pqc;
 
   return (
-    <Card>
+    <Card id="finding-section-8">
       <CardBody>
         <SectionHeader
           index={8}

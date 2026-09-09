@@ -8,6 +8,7 @@ import { AlgorithmDistributionCard } from "../sections/dashboard/AlgorithmDistri
 import { PqcActionsCard } from "../sections/dashboard/PqcActionsCard";
 import { RuntimeCoverageCard } from "../sections/dashboard/RuntimeCoverageCard";
 import { PriorityFindingsCard } from "../sections/dashboard/PriorityFindingsCard";
+import { NeedsAttentionBanner } from "../sections/dashboard/NeedsAttentionBanner";
 
 export function DashboardPage() {
   const { status, data: summary, error, reload } = useDashboardSummary();
@@ -32,6 +33,7 @@ export function DashboardPage() {
 
       {status === "success" && summary.total_findings > 0 && (
         <div className="space-y-6">
+          <NeedsAttentionBanner summary={summary} />
           <HeadlineMetrics summary={summary} />
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
