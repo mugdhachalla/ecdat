@@ -29,3 +29,7 @@ runtime_lab/certs/tls13/
 
 day1.json
 day2.json
+# ECDAT local SQLite persistence (schema creation code is committed;
+# the generated database file itself is a local runtime artifact)
+data/*.db
+data/*.sqlite3
