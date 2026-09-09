@@ -71,12 +71,11 @@ class TestDecisionEvaluator(unittest.TestCase):
             self.assertEqual(res.overall_risk, OverallRisk.CRITICAL, f"Failed for context {ctx}")
             self.assertTrue(res.severity_floor_applied)
 
-    # 5. UNKNOWN Intrinsic Severity (PENDING MODEL DECISION)
+    # 5. UNKNOWN Intrinsic Severity (Formalized Provisional Mapping)
     def test_05_unknown_intrinsic_severity_provisional(self):
         """
-        Tests the provisional contextual priority fallback for UNKNOWN intrinsic severity.
-        NOTE: This is an unresolved model ambiguity awaiting formal team decision.
-        This test specifically asserts the provisional behavior implemented in decision.py.
+        Tests the provisional contextual priority mapping for UNKNOWN intrinsic severity
+        per docs/risk_model_specification.md §13.4.
         """
         self.assertEqual(self._eval(CryptographicSeverity.UNKNOWN, ContextualPriority.LOW).overall_risk, OverallRisk.LOW)
         self.assertEqual(self._eval(CryptographicSeverity.UNKNOWN, ContextualPriority.MODERATE).overall_risk, OverallRisk.MEDIUM)
