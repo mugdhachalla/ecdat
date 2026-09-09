@@ -32,6 +32,11 @@ One endpoint failing to connect doesn't stop the rest — a timeout or
 refused connection is recorded as an observation with everything marked
 "unavailable," not an exception that aborts the whole batch.
 
+For a controlled, offline environment instead of a public site (useful
+for demos, and for exercising a real certificate rotation), see
+`runtime_lab/` — a small Docker Compose lab with two TLS services
+(`runtime_lab/README.md`).
+
 Try it yourself against any real site:
 
 ```bash
@@ -141,11 +146,11 @@ python3 -m analysis.intelligence.runtime.pipeline drift day1.json day60.json
 - **The snapshot store is just files on one machine** — nothing stops
   two processes from writing at the same time. Fine for a single
   analyst's local use; not built for concurrent/shared use.
-- **There's no live, containerized demo environment yet** (a `runtime_lab/`
-  Docker setup was planned for this). Everything above has been verified
-  against real TLS handshakes using an in-process test server and real
-  public endpoints instead — the logic is proven, but a persistent,
-  always-available demo service isn't built yet.
+- **The `runtime_lab/` Docker services aren't always-on.** They're a
+  local Compose lab you start/stop for a demo (`runtime_lab/README.md`),
+  not a persistent, always-available service. Between demos, everything
+  above stays verified against an in-process test server instead, so the
+  fast test suite never depends on Docker being up.
 - **This track runs on its own, not wired into an automatic pipeline.**
   You call `observe`, `compare`, and `drift` yourself; there's no single
   command that runs Discovery through Risk and this track together
