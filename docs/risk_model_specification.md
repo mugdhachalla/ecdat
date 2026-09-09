@@ -379,6 +379,31 @@ The decision logic enforces an inviolable security invariant:
 3. **Escalation by Context**: If Intrinsic Severity is `LOW` (e.g., AES-256), a high or critical deployment context escalates overall risk to `MEDIUM` or `HIGH` (reflecting system operational importance), while dashboard views continue to show Intrinsic Severity as `LOW` to prevent confusion.
 4. **No `MINIMAL` Risk Category**: ECDAT V1 defines exactly four final risk tiers: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. The introduction of `MINIMAL` is strictly prohibited.
 
+### 13.4 Handling UNKNOWN Intrinsic Cryptographic Severity
+When a cryptographic finding cannot be recognized or mapped to the Cryptographic Policy Registry (e.g., proprietary cipher strings, uncharacterized wrappers, or unsupported algorithms), its Intrinsic Cryptographic Severity evaluates to `UNKNOWN`.
+
+Because `UNKNOWN` has no intrinsic severity score, the standard Severity Floor cannot be calculated from the $4 \times 4$ matrix. Furthermore, the `OverallRisk` domain in ECDAT V1 defines strictly four actionable risk tiers (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`) and intentionally excludes `UNKNOWN` so that operational and enterprise dashboards receive actionable risk classifications.
+
+To resolve this condition deterministically without inventing an arbitrary intrinsic severity floor:
+1. **Contextual Priority as Provisional Overall Risk Indicator**:
+   The engine provisionally maps Contextual Priority directly to Overall Risk:
+
+   | Intrinsic Severity | Contextual Priority | Provisional Overall Risk Classification | Rationale |
+   | :--- | :--- | :--- | :--- |
+   | `UNKNOWN` | `LOW` | `LOW` | Minimal operational exposure/criticality; provisional risk remains low pending algorithm verification. |
+   | `UNKNOWN` | `MODERATE` | `MEDIUM` | Moderate exposure/criticality indicates medium enterprise risk. |
+   | `UNKNOWN` | `HIGH` | `HIGH` | High business criticality, data sensitivity, or external exposure elevates provisional risk. |
+   | `UNKNOWN` | `CRITICAL` | `CRITICAL` | Mission-critical system, critical data, or Internet perimeter demands critical provisional prioritization. |
+
+2. **Semantic Invariant ("UNKNOWN is NOT LOW")**:
+   This provisional mapping must **never** be interpreted or described as equating `UNKNOWN` severity with `LOW` severity ($UNKNOWN \neq LOW$). Intrinsic severity is unquantified; the provisional risk classification reflects strictly the observable contextual exposure of the asset hosting the unverified cryptography.
+
+3. **Preservation of Epistemic Uncertainty**:
+   Whenever Intrinsic Severity is `UNKNOWN`:
+   - `assessment_state` **must permanently set** to `UNCERTAIN`.
+   - `"algorithm_policy"` **must be explicitly recorded** in `unknown_factors`.
+   - The deterministic explanation must clearly state that cryptographic severity is uncharacterized and manual verification is required.
+
 ---
 
 ## 14. Frozen Decision 6: Confidence Interaction
@@ -426,6 +451,25 @@ When some contextual attributes are available while others are unknown:
 2. The final assessment **must permanently set** `assessment_state = UNCERTAIN`.
 3. The assessment must record the missing factors in `unknown_factors`.
 4. The output must never present a partially informed assessment as a fully confirmed calculation.
+
+### 15.4 All Contextual Factors Missing
+When an organization provides no contextual attributes (i.e., Business Criticality, Data Sensitivity, and External Exposure are all `None`/unspecified, and Quantum Urgency is `0.00` or missing):
+1. **Continuous Score**: The weighted contextual priority score evaluates to `0.00`.
+2. **Contract-Compatible Placeholder**: The qualitative `contextual_priority_classification` is assigned `LOW` **strictly as a contract-compatible placeholder**, because the `ContextualPriority` domain in ECDAT V1 defines only `[LOW, MODERATE, HIGH, CRITICAL]` (no `UNKNOWN` contextual priority enum exists).
+3. **Semantic Invariant ("Placeholder $\neq$ Empirical Low Context")**:
+   This `LOW` classification must **never** be cited, logged, or interpreted as empirical evidence that contextual risk is low. It reflects the complete absence of organizational deployment data.
+4. **Preservation of Epistemic Uncertainty**:
+   - `assessment_state` **must permanently set** to `UNCERTAIN`.
+   - All missing attributes (`"business_criticality"`, `"data_sensitivity"`, `"external_exposure"`, and `"quantum_urgency"` when quantum parameters are missing) must be explicitly recorded in `unknown_factors`.
+5. **Final Risk Resolution via Severity Floor Matrix**:
+   When Contextual Priority is placeholder `LOW`, lookup in the $4 \times 4$ Severity Floor Decision Matrix (§13.2) resolves directly to Intrinsic Cryptographic Severity:
+   $$\text{Matrix}[\text{Severity}, \text{LOW}] \longrightarrow \text{Severity}$$
+   - $(\text{LOW}, \text{LOW}) \longrightarrow \text{LOW}$
+   - $(\text{MEDIUM}, \text{LOW}) \longrightarrow \text{MEDIUM}$
+   - $(\text{HIGH}, \text{LOW}) \longrightarrow \text{HIGH}$
+   - $(\text{CRITICAL}, \text{LOW}) \longrightarrow \text{CRITICAL}$
+
+   Consequently, final overall risk is **driven entirely by Intrinsic Cryptographic Severity**, guaranteeing that missing organizational context cannot suppress or downgrade known cryptographic vulnerabilities.
 
 ---
 
@@ -714,7 +758,7 @@ When implemented, the Risk Engine test suite must provide comprehensive unit and
 6. **Missing Input Handling**:
    - Missing $X, Y$, or $Z \implies QU = \text{UNKNOWN}$, `unknown_factors` recorded.
    - Missing $BC, DS$, or $EE \implies$ Provisional scoring with `assessment_state = UNCERTAIN`.
-   - All contextual factors missing $\implies$ Contextual Priority = `UNKNOWN`, overall risk equals intrinsic severity.
+   - All contextual factors missing $\implies$ Contextual Priority = `LOW` (contract-compatible placeholder), `assessment_state = UNCERTAIN`, missing factors tracked in `unknown_factors`, overall risk equals intrinsic severity via Severity Floor matrix lookup $(\text{Severity}, \text{LOW}) \to \text{Severity}$.
 7. **Independence of Confidence**:
    - Identical finding evaluated under `Confidence = 1.00` vs. `Confidence = 0.05` produces identical `overall_risk_classification` while differing only in `confidence_score` and `assessment_state`.
 8. **Policy Registry Determinism**:

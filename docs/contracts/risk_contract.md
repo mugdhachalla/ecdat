@@ -223,6 +223,21 @@ The contract enforces the core principle: **"Unknown is NOT Low"**.
    - `unknown_factors` preserves the exact names of missing inputs (e.g., `("business_criticality", "migration_time")`).
 3. **Assessment State Indication**:
    - Any evaluation with missing factors or low evidential confidence must set `assessment_state = "UNCERTAIN"`.
+4. **Provisional Handling for UNKNOWN Intrinsic Cryptographic Severity**:
+   - `CryptographicSeverity.UNKNOWN` is valid in the contract for uncharacterized or unsupported algorithms.
+   - `OverallRisk` defines strictly four actionable enterprise risk classifications (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`) and contains no `UNKNOWN` tier.
+   - When `cryptographic_severity == "UNKNOWN"`:
+     - Contextual priority serves as the **provisional overall risk indicator**: `LOW` $\to$ `LOW`, `MODERATE` $\to$ `MEDIUM`, `HIGH` $\to$ `HIGH`, `CRITICAL` $\to$ `CRITICAL`.
+     - **Semantic Invariant**: This provisional mapping is **never** an equivalence `UNKNOWN = LOW`. Intrinsic severity is absent/unquantified; the provisional risk reflects strictly the observable operational context.
+     - Epistemic uncertainty is strictly preserved: `assessment_state` must be set to `"UNCERTAIN"` and `"algorithm_policy"` must be recorded in `unknown_factors`.
+5. **Contract-Compatible Placeholder for All Contextual Factors Missing**:
+   - `ContextualPriority` defines strictly `[LOW, MODERATE, HIGH, CRITICAL]` (no `UNKNOWN` contextual priority enum exists).
+   - When all contextual inputs are missing/unspecified:
+     - `contextual_priority_score` is evaluated as `0.00`.
+     - `contextual_priority_classification` is set to `LOW` **strictly as a contract-compatible placeholder**.
+     - **Semantic Invariant**: This `LOW` classification must **never** be cited or treated as empirical evidence that contextual risk is actually low.
+     - Epistemic uncertainty is strictly preserved: `assessment_state` must be set to `"UNCERTAIN"` and missing factor names (`"business_criticality"`, `"data_sensitivity"`, `"external_exposure"`, etc.) are recorded in `unknown_factors`.
+     - Final `overall_risk_classification` resolves via the Severity Floor Decision Matrix lookup `(Severity, LOW) -> Severity`, ensuring that overall risk is driven entirely by intrinsic cryptographic severity.
 
 ---
 

@@ -51,24 +51,24 @@ DECISION_MATRIX: Dict[Tuple[str, str], OverallRisk] = {
 }
 
 # ==============================================================================
-# PENDING TEAM DECISION: UNKNOWN Intrinsic Severity Fallback Mapping
+# FORMALIZED BEHAVIOR (ECDAT_RISK_V1): UNKNOWN Intrinsic Severity Provisional Mapping
 #
-# AMBIGUITY NOTICE:
-# The frozen ECDAT_RISK_V1 specification (docs/risk_model_specification.md §13.2)
-# defines the 4x4 Severity Floor Decision Matrix strictly for:
-#   [LOW, MEDIUM, HIGH, CRITICAL] x [LOW, MODERATE, HIGH, CRITICAL].
+# MODEL SPECIFICATION ALIGNMENT:
+# In docs/risk_model_specification.md §13.4 and docs/contracts/risk_contract.md §7.4,
+# the 4x4 Severity Floor Decision Matrix is supplemented for the case where
+# CryptographicSeverity is UNKNOWN.
 #
-# The Risk Contract (analysis/intelligence/contracts/risk_contract.py) allows:
+# The Risk Contract (analysis/intelligence/contracts/risk_contract.py) defines:
 #   - CryptographicSeverity: LOW, MEDIUM, HIGH, CRITICAL, UNKNOWN
 #   - OverallRisk:           LOW, MEDIUM, HIGH, CRITICAL (UNKNOWN is NOT an option)
 #
-# Neither the specification nor the contract defines the overall risk classification
-# when CryptographicSeverity is UNKNOWN.
-#
-# PROVISIONAL BEHAVIOR:
-# The mapping below provisionally projects ContextualPriority onto OverallRisk.
-# THIS IS A PROVISIONAL IMPLEMENTATION PENDING OFFICIAL TEAM DECISION.
-# It is strictly isolated here so it can be updated cleanly once the team decides.
+# BEHAVIOR:
+# When CryptographicSeverity is UNKNOWN, ContextualPriority serves as the provisional
+# overall risk indicator (LOW -> LOW, MODERATE -> MEDIUM, HIGH -> HIGH, CRITICAL -> CRITICAL).
+# Crucially, UNKNOWN is NOT treated as LOW severity; rather, intrinsic severity is absent,
+# so operational context provisionally guides enterprise prioritization.
+# Epistemic uncertainty is strictly preserved by setting assessment_state = UNCERTAIN
+# and tracking "algorithm_policy" in unknown_factors.
 # ==============================================================================
 UNKNOWN_INTRINSIC_CONTEXT_MAPPING: Dict[str, OverallRisk] = {
     ContextualPriority.LOW.value: OverallRisk.LOW,

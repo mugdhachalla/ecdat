@@ -294,24 +294,22 @@ All 160 tests pass in under 1 second.
 
 ---
 
-## 10. Unresolved Model Ambiguity: `cryptographic_severity = UNKNOWN`
+## 10. Formalized Alignment: `cryptographic_severity = UNKNOWN`
 
-> [!WARNING]
-> **Pending Model Decision — Not a Frozen ECDAT_RISK_V1 Specification Rule**:  
-> The handling of `cryptographic_severity = UNKNOWN` when synthesizing `overall_risk_classification` is an **unresolved model ambiguity**.  
-> The provisional fallback implemented in the codebase is **NOT** an approved ECDAT_RISK_V1 rule and must not be treated as part of the frozen specification baseline.
+> [!NOTE]
+> **Formalized Specification Rule (ECDAT_RISK_V1)**:  
+> The handling of `cryptographic_severity = UNKNOWN` when synthesizing `overall_risk_classification` has been formally incorporated into [`docs/risk_model_specification.md`](file:///home/medhachalla/ecdat/docs/risk_model_specification.md) §13.4 and [`docs/contracts/risk_contract.md`](file:///home/medhachalla/ecdat/docs/contracts/risk_contract.md) §7.4.  
+> The provisional contextual priority mapping is the authorized behavior for ECDAT V1.
 
-### 10.1 The Exact Ambiguity
-1. **The Specification Baseline**: In [`docs/risk_model_specification.md`](file:///home/medhachalla/ecdat/docs/risk_model_specification.md) §13.2, the 4×4 Decision Matrix specifies rows strictly for:
-   $$\text{Cryptographic Severity} \in \{\text{LOW}, \text{MEDIUM}, \text{HIGH}, \text{CRITICAL}\}$$
-   No row exists for `UNKNOWN`.
+### 10.1 The Model Alignment
+1. **The Specification Alignment**: In [`docs/risk_model_specification.md`](file:///home/medhachalla/ecdat/docs/risk_model_specification.md) §13.4, when Intrinsic Cryptographic Severity is `UNKNOWN`, the Risk Engine uses Contextual Priority as the provisional overall risk indicator.
 2. **The Contract Baseline**: In [`analysis/intelligence/contracts/risk_contract.py`](file:///home/medhachalla/ecdat/analysis/intelligence/contracts/risk_contract.py):
    - `CryptographicSeverity` allows `UNKNOWN`.
    - `OverallRisk` allows strictly `{"LOW", "MEDIUM", "HIGH", "CRITICAL"}` (no `UNKNOWN` overall risk exists in the contract).
-3. **The Gap**: Neither document specifies how a finding with unrecognized algorithm (`cryptographic_severity = UNKNOWN`) must be classified in `overall_risk_classification`.
+3. **Semantic Invariant**: `UNKNOWN` is **never** treated as `LOW` severity. Intrinsic severity is uncharacterized; provisional risk reflects observable operational context, while epistemic uncertainty is explicitly preserved via `assessment_state = UNCERTAIN` and `unknown_factors = ("algorithm_policy", ...)`.
 
-### 10.2 Isolated Provisional Implementation
-To allow end-to-end integration without crashing or violating contract constraints, a provisional fallback was isolated in [`analysis/intelligence/risk/decision.py`](file:///home/medhachalla/ecdat/analysis/intelligence/risk/decision.py):
+### 10.2 Implementation Mapping
+The implementation in [`analysis/intelligence/risk/decision.py`](file:///home/medhachalla/ecdat/analysis/intelligence/risk/decision.py) projects contextual priority onto overall risk:
 ```python
 UNKNOWN_INTRINSIC_CONTEXT_MAPPING = {
     ContextualPriority.LOW.value: OverallRisk.LOW,
@@ -320,16 +318,14 @@ UNKNOWN_INTRINSIC_CONTEXT_MAPPING = {
     ContextualPriority.CRITICAL.value: OverallRisk.CRITICAL,
 }
 ```
-This provisional rule projects contextual priority onto overall risk while permanently recording `unknown_factors = ("algorithm_policy", ...)` and setting `assessment_state = UNCERTAIN`.
 
-### 10.3 Code Paths and Tests Affected
-- **Isolated Code Path**:
-  - Definition: `UNKNOWN_INTRINSIC_CONTEXT_MAPPING` in [`analysis/intelligence/risk/decision.py`](file:///home/medhachalla/ecdat/analysis/intelligence/risk/decision.py#L68-L73).
-  - Execution: `DecisionEvaluator.evaluate()` branch for `sev_val == CryptographicSeverity.UNKNOWN.value` in [`analysis/intelligence/risk/decision.py`](file:///home/medhachalla/ecdat/analysis/intelligence/risk/decision.py#L124-L135).
-- **Directly Affected Test**:
-  - [`analysis/intelligence/risk/tests/test_decision.py::TestDecisionEvaluator::test_05_unknown_intrinsic_severity_provisional`](file:///home/medhachalla/ecdat/analysis/intelligence/risk/tests/test_decision.py#L75-L84): Explicitly asserts this provisional mapping for all 4 context priority tiers.
+### 10.3 Code Paths and Tests
+- **Code Path**:
+  - Definition: `UNKNOWN_INTRINSIC_CONTEXT_MAPPING` in [`analysis/intelligence/risk/decision.py`](file:///home/medhachalla/ecdat/analysis/intelligence/risk/decision.py).
+  - Execution: `DecisionEvaluator.evaluate()` branch for `sev_val == CryptographicSeverity.UNKNOWN.value` in [`analysis/intelligence/risk/decision.py`](file:///home/medhachalla/ecdat/analysis/intelligence/risk/decision.py).
+- **Direct Test**:
+  - [`analysis/intelligence/risk/tests/test_decision.py::TestDecisionEvaluator::test_05_unknown_intrinsic_severity_provisional`](file:///home/medhachalla/ecdat/analysis/intelligence/risk/tests/test_decision.py): Asserts this provisional mapping for all 4 context priority tiers per specification §13.4.
 - **Related Test**:
-  - [`analysis/intelligence/risk/tests/test_unknown.py::TestUnknownHandling::test_02_unknown_algorithm_yields_uncertain_and_tracks_algorithm_policy`](file:///home/medhachalla/ecdat/analysis/intelligence/risk/tests/test_unknown.py#L55-L73): Asserts that an unrecognized algorithm yields `cryptographic_severity = UNKNOWN`, tracks `"algorithm_policy"` in `unknown_factors`, and sets `assessment_state = UNCERTAIN` (does not assert `overall_risk_classification`).
+  - [`analysis/intelligence/risk/tests/test_unknown.py::TestUnknownHandling::test_02_unknown_algorithm_yields_uncertain_and_tracks_algorithm_policy`](file:///home/medhachalla/ecdat/analysis/intelligence/risk/tests/test_unknown.py): Asserts that an unrecognized algorithm yields `cryptographic_severity = UNKNOWN`, tracks `"algorithm_policy"` in `unknown_factors`, and sets `assessment_state = UNCERTAIN`.
 
-Once the ECDAT team makes a formal architectural decision on the desired behavior (e.g. adding `UNKNOWN` to `OverallRisk`, assigning a fixed fallback tier such as `HIGH`, or defining an expanded 5×4 matrix), only `decision.py` and `test_decision.py` will require modification.
 
