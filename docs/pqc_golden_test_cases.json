@@ -1,0 +1,403 @@
+{
+  "schema_version": "1.0",
+  "model_version_under_test": "ECDAT_PQC_V1",
+  "description": "Golden test cases for the proposed ECDAT PQC Decision Engine. Each case supplies a synthetic CryptoFinding-shaped input and a synthetic RiskAssessment-shaped input (no live Discovery/Risk run required), plus the expected PQCRecommendation fields per docs/pqc_decision_engine_specification.md. This file is ground truth for the future engine's own test suite, independent of the engine's implementation, following the same pattern established in demo_scenarios/README.md.",
+  "cases": [
+    {
+      "case_id": "pqc_gc_001",
+      "description": "RSA-2048 signing, HIGH priority -> ML-DSA primary with SLH-DSA alternate (SLH-DSA Alternate Surfacing Rule triggered).",
+      "input": {
+        "finding": {"algorithm": "RSA", "variant": "2048", "operation": "SIGN", "purpose": "AUTHENTICATION", "file": "auth/auth.py"},
+        "risk_assessment": {"overall_risk_classification": "HIGH", "quantum_urgency": "MODERATE", "quantum_exposure_ratio": 0.70, "assessment_state": "ASSESSED", "confidence_score": 0.8815, "confidence_classification": "CONFIRMED"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "QUANTUM_VULNERABLE",
+        "recommended_action": "MIGRATE_TO_SIGNATURE_PQC",
+        "primary_candidate": "ML-DSA",
+        "alternate_candidates": ["SLH-DSA"],
+        "migration_strategy": "PURE_PQC",
+        "migration_priority": "HIGH",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.8815,
+        "confidence_classification": "CONFIRMED",
+        "requires_manual_review": false,
+        "policy_references": ["FIPS 204", "FIPS 186-5", "NIST IR 8547"]
+      },
+      "notes": "Matches Worked Example 1 in the specification document."
+    },
+    {
+      "case_id": "pqc_gc_002",
+      "description": "RSA-2048 signing, LOW priority -> ML-DSA only, no SLH-DSA alternate (threshold NOT triggered).",
+      "input": {
+        "finding": {"algorithm": "RSA", "variant": "2048", "operation": "SIGN", "purpose": "AUTHENTICATION", "file": "internal/tool.py"},
+        "risk_assessment": {"overall_risk_classification": "LOW", "quantum_urgency": "LOW", "quantum_exposure_ratio": 0.20, "assessment_state": "ASSESSED", "confidence_score": 0.85, "confidence_classification": "CONFIRMED"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "QUANTUM_VULNERABLE",
+        "recommended_action": "MIGRATE_TO_SIGNATURE_PQC",
+        "primary_candidate": "ML-DSA",
+        "alternate_candidates": [],
+        "migration_strategy": "PURE_PQC",
+        "migration_priority": "LOW",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.85,
+        "confidence_classification": "CONFIRMED",
+        "requires_manual_review": false,
+        "policy_references": ["FIPS 204", "FIPS 186-5", "NIST IR 8547"]
+      },
+      "notes": "Proves the SLH-DSA Alternate Surfacing Rule threshold (Section 10.2) in the negative direction, paired with pqc_gc_001 in the positive direction."
+    },
+    {
+      "case_id": "pqc_gc_003",
+      "description": "RSA-2048 used for key transport (ENCRYPT), HIGH priority -> ML-KEM, hybrid transitional strategy.",
+      "input": {
+        "finding": {"algorithm": "RSA", "variant": "2048", "operation": "ENCRYPT", "purpose": "KEY_AGREEMENT", "file": "payments/session_setup.py"},
+        "risk_assessment": {"overall_risk_classification": "HIGH", "quantum_urgency": "HIGH", "quantum_exposure_ratio": 0.90, "assessment_state": "ASSESSED", "confidence_score": 0.90, "confidence_classification": "CONFIRMED"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "QUANTUM_VULNERABLE",
+        "recommended_action": "MIGRATE_TO_KEY_ESTABLISHMENT_PQC",
+        "primary_candidate": "ML-KEM",
+        "alternate_candidates": [],
+        "migration_strategy": "HYBRID_TRANSITIONAL",
+        "migration_priority": "HIGH",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.90,
+        "confidence_classification": "CONFIRMED",
+        "requires_manual_review": false,
+        "policy_references": ["FIPS 203", "NIST SP 800-56B Rev. 2", "NIST IR 8547"]
+      },
+      "notes": "Exercises the RSA+ENCRYPT -> key-establishment inference from Section 8.2."
+    },
+    {
+      "case_id": "pqc_gc_004",
+      "description": "ECDH key agreement, MODERATE priority -> ML-KEM, hybrid transitional strategy.",
+      "input": {
+        "finding": {"algorithm": "ECDH", "variant": "P-256", "operation": "KEY_AGREEMENT", "purpose": "KEY_AGREEMENT", "file": "network/tls_handshake.py"},
+        "risk_assessment": {"overall_risk_classification": "MEDIUM", "quantum_urgency": "MODERATE", "quantum_exposure_ratio": 0.55, "assessment_state": "ASSESSED", "confidence_score": 0.80, "confidence_classification": "PROBABLE"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "QUANTUM_VULNERABLE",
+        "recommended_action": "MIGRATE_TO_KEY_ESTABLISHMENT_PQC",
+        "primary_candidate": "ML-KEM",
+        "alternate_candidates": [],
+        "migration_strategy": "HYBRID_TRANSITIONAL",
+        "migration_priority": "MEDIUM",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.80,
+        "confidence_classification": "PROBABLE",
+        "requires_manual_review": false,
+        "policy_references": ["FIPS 203", "NIST IR 8547"]
+      },
+      "notes": "Matches Worked Example 2 in the specification document."
+    },
+    {
+      "case_id": "pqc_gc_005",
+      "description": "ECDSA signing, CRITICAL priority -> ML-DSA primary with SLH-DSA alternate.",
+      "input": {
+        "finding": {"algorithm": "ECDSA", "variant": "P-256", "operation": "SIGN", "purpose": "AUTHENTICATION", "file": "auth/root_ca_signer.py"},
+        "risk_assessment": {"overall_risk_classification": "CRITICAL", "quantum_urgency": "CRITICAL", "quantum_exposure_ratio": 1.30, "assessment_state": "ASSESSED", "confidence_score": 0.95, "confidence_classification": "CONFIRMED"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "QUANTUM_VULNERABLE",
+        "recommended_action": "MIGRATE_TO_SIGNATURE_PQC",
+        "primary_candidate": "ML-DSA",
+        "alternate_candidates": ["SLH-DSA"],
+        "migration_strategy": "PURE_PQC",
+        "migration_priority": "CRITICAL",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.95,
+        "confidence_classification": "CONFIRMED",
+        "requires_manual_review": false,
+        "policy_references": ["FIPS 204", "NIST IR 8547"]
+      },
+      "notes": "CRITICAL priority also triggers the SLH-DSA Alternate Surfacing Rule."
+    },
+    {
+      "case_id": "pqc_gc_006",
+      "description": "AES-256 encryption -> no PQC migration required (Grover margin sufficient).",
+      "input": {
+        "finding": {"algorithm": "AES", "variant": "256", "operation": "ENCRYPT", "purpose": "ENCRYPTION", "file": "payments/payments.py"},
+        "risk_assessment": {"overall_risk_classification": "LOW", "quantum_urgency": "LOW", "quantum_exposure_ratio": 0.00, "assessment_state": "ASSESSED", "confidence_score": 0.90, "confidence_classification": "CONFIRMED"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "NOT_QUANTUM_VULNERABLE",
+        "recommended_action": "NO_PQC_MIGRATION_REQUIRED",
+        "primary_candidate": null,
+        "alternate_candidates": [],
+        "migration_strategy": "NOT_APPLICABLE",
+        "migration_priority": "NOT_APPLICABLE",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.90,
+        "confidence_classification": "CONFIRMED",
+        "requires_manual_review": false,
+        "policy_references": ["NIST PQC FAQ"]
+      },
+      "notes": "Matches Worked Example 3's counterpart (256-bit side of the boundary)."
+    },
+    {
+      "case_id": "pqc_gc_007",
+      "description": "AES-128 encryption -> symmetric key-length review, not a PQC migration.",
+      "input": {
+        "finding": {"algorithm": "AES", "variant": "128", "operation": "ENCRYPT", "purpose": "ENCRYPTION", "file": "legacy/old_cipher.py"},
+        "risk_assessment": {"overall_risk_classification": "LOW", "quantum_urgency": "LOW", "quantum_exposure_ratio": 0.00, "assessment_state": "ASSESSED", "confidence_score": 0.85, "confidence_classification": "CONFIRMED"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "NOT_QUANTUM_VULNERABLE",
+        "recommended_action": "SYMMETRIC_KEY_LENGTH_REVIEW",
+        "primary_candidate": null,
+        "alternate_candidates": [],
+        "migration_strategy": "NOT_APPLICABLE",
+        "migration_priority": "NOT_APPLICABLE",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.85,
+        "confidence_classification": "CONFIRMED",
+        "requires_manual_review": false,
+        "policy_references": ["NIST PQC FAQ"]
+      },
+      "notes": "Matches Worked Example 3 in the specification document. Proves the AES 128 vs 256 boundary against pqc_gc_006."
+    },
+    {
+      "case_id": "pqc_gc_008",
+      "description": "SHA-256 hashing -> no PQC migration required.",
+      "input": {
+        "finding": {"algorithm": "SHA256", "variant": null, "operation": "HASH", "purpose": "HASHING", "file": "checksum/file_integrity.py"},
+        "risk_assessment": {"overall_risk_classification": "LOW", "quantum_urgency": "LOW", "quantum_exposure_ratio": 0.00, "assessment_state": "ASSESSED", "confidence_score": 0.78, "confidence_classification": "PROBABLE"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "NOT_QUANTUM_VULNERABLE",
+        "recommended_action": "NO_PQC_MIGRATION_REQUIRED",
+        "primary_candidate": null,
+        "alternate_candidates": [],
+        "migration_strategy": "NOT_APPLICABLE",
+        "migration_priority": "NOT_APPLICABLE",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.78,
+        "confidence_classification": "PROBABLE",
+        "requires_manual_review": false,
+        "policy_references": ["NIST PQC FAQ"]
+      },
+      "notes": null
+    },
+    {
+      "case_id": "pqc_gc_009",
+      "description": "SHA-1 hashing -> classical weakness only, out of PQC scope.",
+      "input": {
+        "finding": {"algorithm": "SHA1", "variant": null, "operation": "HASH", "purpose": "HASHING", "file": "legacy/legacy.py"},
+        "risk_assessment": {"overall_risk_classification": "HIGH", "quantum_urgency": "LOW", "quantum_exposure_ratio": 0.00, "assessment_state": "ASSESSED", "confidence_score": 0.88, "confidence_classification": "CONFIRMED"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "CLASSICAL_WEAKNESS_ONLY",
+        "recommended_action": "NOT_APPLICABLE_CLASSICAL_WEAKNESS_ONLY",
+        "primary_candidate": null,
+        "alternate_candidates": [],
+        "migration_strategy": "NOT_APPLICABLE",
+        "migration_priority": "NOT_APPLICABLE",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.88,
+        "confidence_classification": "CONFIRMED",
+        "requires_manual_review": false,
+        "policy_references": ["NIST SP 800-131A Rev. 2"]
+      },
+      "notes": "Overall risk HIGH (classical SHAttered collision severity) is still faithfully echoed even though there is no PQC action -- proves scope boundary does not suppress risk visibility."
+    },
+    {
+      "case_id": "pqc_gc_010",
+      "description": "MD5 hashing -> classical weakness only, out of PQC scope.",
+      "input": {
+        "finding": {"algorithm": "MD5", "variant": null, "operation": "HASH", "purpose": "HASHING", "file": "legacy/legacy.py"},
+        "risk_assessment": {"overall_risk_classification": "CRITICAL", "quantum_urgency": "LOW", "quantum_exposure_ratio": 0.00, "assessment_state": "ASSESSED", "confidence_score": 0.92, "confidence_classification": "CONFIRMED"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "CLASSICAL_WEAKNESS_ONLY",
+        "recommended_action": "NOT_APPLICABLE_CLASSICAL_WEAKNESS_ONLY",
+        "primary_candidate": null,
+        "alternate_candidates": [],
+        "migration_strategy": "NOT_APPLICABLE",
+        "migration_priority": "NOT_APPLICABLE",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.92,
+        "confidence_classification": "CONFIRMED",
+        "requires_manual_review": false,
+        "policy_references": ["NIST SP 800-131A Rev. 2"]
+      },
+      "notes": "Proves MD5's CRITICAL overall risk is still visible even with recommended_action = NOT_APPLICABLE for PQC purposes."
+    },
+    {
+      "case_id": "pqc_gc_011",
+      "description": "TripleDES encryption -> classical weakness only (Sweet32), out of PQC scope. Low confidence must not suppress or alter the action.",
+      "input": {
+        "finding": {"algorithm": "TripleDES", "variant": "168", "operation": "ENCRYPT", "purpose": "LEGACY_STORAGE", "file": "legacy/legacy.py"},
+        "risk_assessment": {"overall_risk_classification": "HIGH", "quantum_urgency": "LOW", "quantum_exposure_ratio": 0.00, "assessment_state": "UNCERTAIN", "confidence_score": 0.28, "confidence_classification": "UNKNOWN"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "CLASSICAL_WEAKNESS_ONLY",
+        "recommended_action": "NOT_APPLICABLE_CLASSICAL_WEAKNESS_ONLY",
+        "primary_candidate": null,
+        "alternate_candidates": [],
+        "migration_strategy": "NOT_APPLICABLE",
+        "migration_priority": "NOT_APPLICABLE",
+        "risk_assessment_state": "UNCERTAIN",
+        "confidence_score": 0.28,
+        "confidence_classification": "UNKNOWN",
+        "requires_manual_review": false,
+        "policy_references": ["NIST SP 800-131A Rev. 2"]
+      },
+      "notes": "Matches Worked Example 5 and Risk Spec Case 6. Confidence orthogonality: action and priority are unaffected by low confidence; only the echoed confidence fields differ."
+    },
+    {
+      "case_id": "pqc_gc_012",
+      "description": "Single DES encryption -> classical weakness only.",
+      "input": {
+        "finding": {"algorithm": "DES", "variant": "56", "operation": "ENCRYPT", "purpose": "ENCRYPTION", "file": "reporting/report_archive.py"},
+        "risk_assessment": {"overall_risk_classification": "CRITICAL", "quantum_urgency": "LOW", "quantum_exposure_ratio": 0.00, "assessment_state": "ASSESSED", "confidence_score": 0.90, "confidence_classification": "CONFIRMED"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "CLASSICAL_WEAKNESS_ONLY",
+        "recommended_action": "NOT_APPLICABLE_CLASSICAL_WEAKNESS_ONLY",
+        "primary_candidate": null,
+        "alternate_candidates": [],
+        "migration_strategy": "NOT_APPLICABLE",
+        "migration_priority": "NOT_APPLICABLE",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.90,
+        "confidence_classification": "CONFIRMED",
+        "requires_manual_review": false,
+        "policy_references": []
+      },
+      "notes": "policy_references intentionally empty: single DES is not explicitly enumerated in the Risk Engine V1 policy registry (see Section 18, item 3). The PQC Engine's own classical-weakness action does not depend on that registry entry existing, but no NIST citation for single DES specifically is claimed here."
+    },
+    {
+      "case_id": "pqc_gc_013",
+      "description": "RSA key generation, no downstream sign/encrypt call visible -> role ambiguous, multiple candidates.",
+      "input": {
+        "finding": {"algorithm": "RSA", "variant": "2048", "operation": "KEY_GENERATION", "purpose": "UNKNOWN", "file": "provisioning/keygen.py"},
+        "risk_assessment": {"overall_risk_classification": "MEDIUM", "quantum_urgency": "MODERATE", "quantum_exposure_ratio": 0.60, "assessment_state": "ASSESSED", "confidence_score": 0.70, "confidence_classification": "PROBABLE"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "QUANTUM_VULNERABLE",
+        "recommended_action": "ROLE_AMBIGUOUS_MULTIPLE_CANDIDATES",
+        "primary_candidate": null,
+        "alternate_candidates": ["ML-KEM", "ML-DSA"],
+        "migration_strategy": "NOT_APPLICABLE",
+        "migration_priority": "MEDIUM",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.70,
+        "confidence_classification": "PROBABLE",
+        "requires_manual_review": true,
+        "policy_references": ["FIPS 203", "FIPS 204", "NIST IR 8547"]
+      },
+      "notes": "Matches Worked Example 4. Directly contrasted with pqc_gc_014 (ECDSA key generation, unambiguous)."
+    },
+    {
+      "case_id": "pqc_gc_014",
+      "description": "ECDSA key generation -> unambiguous, resolves directly to signature PQC migration (contrast case with pqc_gc_013).",
+      "input": {
+        "finding": {"algorithm": "ECDSA", "variant": "P-256", "operation": "KEY_GENERATION", "purpose": "AUTHENTICATION", "file": "provisioning/keygen.py"},
+        "risk_assessment": {"overall_risk_classification": "MEDIUM", "quantum_urgency": "MODERATE", "quantum_exposure_ratio": 0.60, "assessment_state": "ASSESSED", "confidence_score": 0.70, "confidence_classification": "PROBABLE"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "QUANTUM_VULNERABLE",
+        "recommended_action": "MIGRATE_TO_SIGNATURE_PQC",
+        "primary_candidate": "ML-DSA",
+        "alternate_candidates": [],
+        "migration_strategy": "PURE_PQC",
+        "migration_priority": "MEDIUM",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.70,
+        "confidence_classification": "PROBABLE",
+        "requires_manual_review": false,
+        "policy_references": ["FIPS 204", "NIST IR 8547"]
+      },
+      "notes": "ECDSA is single-role (signing only), so KEY_GENERATION is not ambiguous the way it is for RSA. Same operation string as pqc_gc_013, opposite resolution -- this pair is the key demonstration of operation-and-algorithm-aware (not operation-alone) reasoning."
+    },
+    {
+      "case_id": "pqc_gc_015",
+      "description": "Algorithm not recognized by the PQC registry -> UNKNOWN_ALGORITHM, no candidate guessed.",
+      "input": {
+        "finding": {"algorithm": "Blowfish", "variant": null, "operation": "ENCRYPT", "purpose": "ENCRYPTION", "file": "vendor/custom_cipher.py"},
+        "risk_assessment": {"overall_risk_classification": "MEDIUM", "quantum_urgency": "UNKNOWN", "quantum_exposure_ratio": null, "assessment_state": "UNCERTAIN", "confidence_score": 0.50, "confidence_classification": "POSSIBLE"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "UNKNOWN",
+        "recommended_action": "UNKNOWN_ALGORITHM",
+        "primary_candidate": null,
+        "alternate_candidates": [],
+        "migration_strategy": "NOT_APPLICABLE",
+        "migration_priority": "MEDIUM",
+        "risk_assessment_state": "UNCERTAIN",
+        "confidence_score": 0.50,
+        "confidence_classification": "POSSIBLE",
+        "requires_manual_review": true,
+        "policy_references": []
+      },
+      "notes": "'Blowfish' is not in Discovery's canonical algorithm set (analysis/normalization/findings.py). Used here as a hypothetical unrecognized string. migration_priority still passes through overall_risk_classification per Section 13, even though no PQC action applies -- there is still an overall risk classification to report, just no PQC-specific recommendation."
+    },
+    {
+      "case_id": "pqc_gc_016",
+      "description": "RSA finding with operation == UNKNOWN -> cannot resolve KEM vs signature role, flagged distinctly from role-ambiguous case.",
+      "input": {
+        "finding": {"algorithm": "RSA", "variant": "2048", "operation": "UNKNOWN", "purpose": "UNKNOWN", "file": "unclear/module.py"},
+        "risk_assessment": {"overall_risk_classification": "HIGH", "quantum_urgency": "MODERATE", "quantum_exposure_ratio": 0.65, "assessment_state": "ASSESSED", "confidence_score": 0.60, "confidence_classification": "POSSIBLE"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "QUANTUM_VULNERABLE",
+        "recommended_action": "UNKNOWN_OPERATION",
+        "primary_candidate": null,
+        "alternate_candidates": [],
+        "migration_strategy": "NOT_APPLICABLE",
+        "migration_priority": "HIGH",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.60,
+        "confidence_classification": "POSSIBLE",
+        "requires_manual_review": true,
+        "policy_references": []
+      },
+      "notes": "Distinct from pqc_gc_013's ROLE_AMBIGUOUS_MULTIPLE_CANDIDATES: here the operation itself is the UNKNOWN sentinel, not a recognized-but-ambiguous operation like KEY_GENERATION. Section 8.4 explains why these are deliberately kept as separate action values."
+    },
+    {
+      "case_id": "pqc_gc_017",
+      "description": "ECDH tagged with SIGN operation (structurally impossible) -> flagged as an anomaly, not silently mapped.",
+      "input": {
+        "finding": {"algorithm": "ECDH", "variant": "P-256", "operation": "SIGN", "purpose": "UNKNOWN", "file": "anomaly/mislabeled.py"},
+        "risk_assessment": {"overall_risk_classification": "MEDIUM", "quantum_urgency": "MODERATE", "quantum_exposure_ratio": 0.55, "assessment_state": "ASSESSED", "confidence_score": 0.65, "confidence_classification": "POSSIBLE"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "QUANTUM_VULNERABLE",
+        "recommended_action": "UNSUPPORTED_COMBINATION",
+        "primary_candidate": null,
+        "alternate_candidates": [],
+        "migration_strategy": "NOT_APPLICABLE",
+        "migration_priority": "MEDIUM",
+        "risk_assessment_state": "ASSESSED",
+        "confidence_score": 0.65,
+        "confidence_classification": "POSSIBLE",
+        "requires_manual_review": true,
+        "policy_references": []
+      },
+      "notes": "ECDH has no signing mode; this combination should not occur from a correctly functioning Discovery scanner. Included as a defensive/anomaly-handling test, per Section 8.5."
+    },
+    {
+      "case_id": "pqc_gc_018",
+      "description": "RSA signing with RiskAssessment.assessment_state = UNCERTAIN due to unknown business criticality -- priority and action must still be produced, with the uncertainty faithfully echoed, not resolved or hidden.",
+      "input": {
+        "finding": {"algorithm": "RSA", "variant": "2048", "operation": "SIGN", "purpose": "AUTHENTICATION", "file": "newservice/handler.py"},
+        "risk_assessment": {"overall_risk_classification": "HIGH", "quantum_urgency": "MODERATE", "quantum_exposure_ratio": 0.70, "assessment_state": "UNCERTAIN", "confidence_score": 0.88, "confidence_classification": "CONFIRMED"}
+      },
+      "expected_output": {
+        "quantum_vulnerability_status": "QUANTUM_VULNERABLE",
+        "recommended_action": "MIGRATE_TO_SIGNATURE_PQC",
+        "primary_candidate": "ML-DSA",
+        "alternate_candidates": ["SLH-DSA"],
+        "migration_strategy": "PURE_PQC",
+        "migration_priority": "HIGH",
+        "risk_assessment_state": "UNCERTAIN",
+        "confidence_score": 0.88,
+        "confidence_classification": "CONFIRMED",
+        "requires_manual_review": false,
+        "policy_references": ["FIPS 204", "FIPS 186-5", "NIST IR 8547"]
+      },
+      "notes": "Mirrors Risk Spec Case 5 (RSA with unknown business criticality still yields HIGH overall risk via provisional scoring, marked UNCERTAIN). Proves migration_priority is a pure pass-through of overall_risk_classification regardless of assessment_state, while risk_assessment_state itself surfaces the UNCERTAIN flag unmodified. requires_manual_review is false here because the algorithm/operation are fully resolved -- the UNCERTAIN flag is about the underlying risk context, not about PQC ambiguity, and the two must not be conflated."
+    }
+  ]
+}
