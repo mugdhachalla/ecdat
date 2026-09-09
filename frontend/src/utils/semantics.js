@@ -62,6 +62,26 @@ export const QUANTUM_STATUS_TONES = {
   UNKNOWN: { tone: "unknown", label: "Unknown" },
 };
 
+// Interpretive copy for each raw ComparisonOutcome, written once here so
+// every screen that shows a runtime outcome (Runtime screen, Finding
+// Detail) explains it the same way. This is product copy, not intelligence
+// logic -- it never changes which outcome value is shown, only how the
+// existing value is explained to a reader.
+export const RUNTIME_OUTCOME_GUIDANCE = {
+  CORROBORATED:
+    "Static discovery and an independent runtime observation agree: this cryptographic usage is confirmed active, not just present in source.",
+  STATIC_ONLY_UNVERIFIED:
+    "Static discovery found this usage, but runtime observation did not corroborate it. This does not mean the code is dead — investigate inactive paths, fallback logic, test-only code, or conditional execution that this scan's runtime coverage did not exercise.",
+  NO_RUNTIME_COVERAGE:
+    "No runtime observation exists for this finding. This is a coverage gap, not a security finding — runtime observation has not been run against the relevant endpoint yet, or does not apply here.",
+  OUT_OF_RUNTIME_SCOPE:
+    "This kind of cryptographic usage (by algorithm/operation) is not something a TLS-handshake observer could ever detect at runtime, regardless of coverage.",
+  RUNTIME_ONLY_UNMAPPED:
+    "An algorithm was observed live at runtime with no corresponding static finding in scope. This is reported at the observation level, not tied to one specific finding_id.",
+  MISMATCH:
+    "Static discovery and runtime observation disagree. (Note: the current backend does not yet derive this state automatically for any finding — see docs/api_specification.md Section 7.)",
+};
+
 export function lookupTone(map, value) {
   if (value === null || value === undefined) return { tone: "unknown", label: "Unknown" };
   return map[value] ?? { tone: "unknown", label: String(value) };

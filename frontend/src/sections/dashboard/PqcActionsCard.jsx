@@ -1,4 +1,4 @@
-import { Card, CardBody, SectionHeader } from "../../components/primitives";
+import { Card, CardBody, SectionHeader, SectionLink } from "../../components/primitives";
 import { formatNumber } from "../../utils/format";
 
 function Stat({ label, value, tone }) {
@@ -21,7 +21,11 @@ export function PqcActionsCard({ summary }) {
   return (
     <Card>
       <CardBody>
-        <SectionHeader title="PQC Migration Signal" description="Quantum-vulnerability counts from the latest PQCRecommendation per finding" />
+        <SectionHeader
+          title="PQC Migration Signal"
+          description="Quantum-vulnerability counts from the latest PQCRecommendation per finding"
+          right={<SectionLink to="/pqc">View PQC Migration</SectionLink>}
+        />
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Stat label="Quantum Vulnerable" value={summary.quantum_vulnerable} tone="text-severity-critical" />
           <Stat label="Quantum Urgent" value={summary.quantum_urgent} tone="text-severity-high" />

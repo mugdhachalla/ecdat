@@ -5,6 +5,8 @@ export { StatusBadge } from "./StatusBadge";
 export { RuntimeStatusBadge } from "./RuntimeStatusBadge";
 export { QuantumStatusBadge } from "./QuantumStatusBadge";
 export { DetailField, DetailGrid } from "./DetailField";
+export { FindingLink } from "./FindingLink";
+export { SectionLink } from "./SectionLink";
 export { AlgorithmBadge } from "./AlgorithmBadge";
 export { EvidenceSourceBadge } from "./EvidenceSourceBadge";
 export { Card, CardBody } from "./Card";

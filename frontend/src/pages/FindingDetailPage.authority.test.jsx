@@ -49,6 +49,24 @@ describe("FindingDetailPage — no client-side intelligence calculation", () => 
     await waitFor(() => expect(screen.getAllByText("LOW").length).toBeGreaterThan(0));
   });
 
+  it("renders ML-KEM verbatim when the backend supplies it, rather than independently deciding ML-DSA", async () => {
+    renderWithFixture({
+      pqc: { primary_candidate: "ML-KEM", recommended_action: "MIGRATE_TO_KEY_ESTABLISHMENT_PQC" },
+      migration: { recommended_target: "ML-KEM" },
+    });
+
+    await waitFor(() => expect(screen.getAllByText("ML-KEM").length).toBeGreaterThan(0));
+  });
+
+  it("preserves requires_manual_review / manual_review_required flags exactly as supplied", async () => {
+    renderWithFixture({
+      pqc: { requires_manual_review: true },
+      migration: { manual_review_required: true },
+    });
+
+    await waitFor(() => expect(screen.getAllByText("MANUAL REVIEW REQUIRED").length).toBeGreaterThan(0));
+  });
+
   it("renders primary_candidate verbatim without mapping RSA to a hardcoded target", async () => {
     // If the backend ever recommended a different mechanism for RSA, the
     // frontend must follow it -- there is no RSA -> ML-DSA table in the UI.

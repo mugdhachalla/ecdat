@@ -1,38 +1,41 @@
 /**
  * Sidebar navigation model. `status: "active"` items are fully wired to a
- * real backend endpoint in this phase; `status: "placeholder"` items render
- * a "Coming in a future phase" page and make zero API calls.
+ * real backend endpoint; `status: "placeholder"` items render a
+ * "Coming in a future phase" page and make zero API calls.
  *
- * "Inventory" and "Findings" both point at /findings: only one
- * findings-listing endpoint exists on the backend today
- * (GET /api/v1/findings — see docs/api_specification.md Section 3), so
- * there is no second, distinct dataset to build a separate screen from
- * without inventing one. They are kept as two labeled entries because the
- * sidebar's job is to communicate ECDAT's intended product architecture,
- * not just today's implemented routes; a future phase may differentiate
- * them (e.g. Inventory as an asset/algorithm catalog vs. Findings as a
- * triage queue) once the backend exposes what each would need.
+ * Phase 2: Inventory now has its own real page/route ("what cryptography
+ * exists?" -- summary + algorithm inventory + repositories/assets) distinct
+ * from Findings ("what does ECDAT believe about individual cryptographic
+ * usage?" -- the per-finding, filterable/sortable list). See
+ * pages/InventoryPage.jsx and pages/FindingsListPage.jsx.
+ *
+ * PQC Migration is real too: it reuses the Findings screen scoped to a real
+ * backend filter (quantum_vulnerability_status=QUANTUM_VULNERABLE) rather
+ * than a new frontend aggregation engine -- see pages/PqcMigrationPage.jsx.
+ * Migration Guidance stays a placeholder: there is no bulk/aggregate
+ * Migration Guidance endpoint, only a per-finding one already shown on
+ * Finding Detail (docs/frontend_api_gaps.md).
  */
 export const NAV_SECTIONS = [
   {
     title: "Overview",
     items: [
       { label: "Dashboard", to: "/dashboard", status: "active" },
-      { label: "Inventory", to: "/findings", status: "active" },
+      { label: "Inventory", to: "/inventory", status: "active" },
       { label: "Findings", to: "/findings", status: "active" },
     ],
   },
   {
     title: "Runtime Intelligence",
     items: [
-      { label: "Runtime", to: "/runtime", status: "placeholder" },
-      { label: "Drift", to: "/drift", status: "placeholder" },
+      { label: "Runtime", to: "/runtime", status: "active" },
+      { label: "Drift", to: "/drift", status: "active" },
     ],
   },
   {
     title: "Post-Quantum",
     items: [
-      { label: "PQC Migration", to: "/pqc", status: "placeholder" },
+      { label: "PQC Migration", to: "/pqc", status: "active" },
       { label: "Migration Guidance", to: "/migration", status: "placeholder" },
     ],
   },

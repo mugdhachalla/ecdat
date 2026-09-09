@@ -17,12 +17,28 @@ import { FindingsFilterBar } from "../sections/findings/FindingsFilterBar";
 import { PaginationBar } from "../sections/findings/PaginationBar";
 import { formatLocation } from "../utils/format";
 
-const DEFAULT_FILTERS = { page: 1, page_size: 25, sort_by: "finding_id", sort_dir: "asc" };
+const BASE_DEFAULT_FILTERS = { page: 1, page_size: 25, sort_by: "finding_id", sort_dir: "asc" };
 
-export function FindingsListPage() {
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+/**
+ * The Findings screen: "what does ECDAT believe about individual
+ * cryptographic usage?" (as distinct from Inventory's "what cryptography
+ * exists?" -- see docs on the Inventory/Findings split in navigation.js).
+ *
+ * `presetFilters` lets another page (e.g. the PQC Migration view) reuse
+ * this exact screen scoped to a fixed, real backend filter (e.g.
+ * quantum_vulnerability_status=QUANTUM_VULNERABLE) without duplicating the
+ * table/pagination/loading logic -- it is merged into every request and is
+ * not user-editable via the filter bar.
+ */
+export function FindingsListPage({
+  eyebrow = "Cryptographic Inventory",
+  title = "Findings",
+  description = "GET /api/v1/findings — every column is a backend value; sorting/filtering happens server-side.",
+  presetFilters = {},
+}) {
+  const [filters, setFilters] = useState({ ...BASE_DEFAULT_FILTERS, ...presetFilters });
   const navigate = useNavigate();
-  const { status, data, error, reload } = useFindings(filters);
+  const { status, data, error, reload } = useFindings({ ...filters, ...presetFilters });
 
   const columns = [
     {
@@ -65,12 +81,8 @@ export function FindingsListPage() {
   ];
 
   return (
-    <AppShell title="Findings">
-      <PageHeader
-        eyebrow="Cryptographic Inventory"
-        title="Findings"
-        description="GET /api/v1/findings — every column is a backend value; sorting/filtering happens server-side."
-      />
+    <AppShell title={title}>
+      <PageHeader eyebrow={eyebrow} title={title} description={description} />
 
       <FindingsFilterBar filters={filters} onChange={setFilters} />
 

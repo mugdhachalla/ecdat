@@ -1,9 +1,10 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, waitFor, cleanup } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
+import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { DashboardPage } from "./DashboardPage";
+import { FindingDetailPage } from "./FindingDetailPage";
 import { mockApi } from "../test/mockFetch";
-import { dashboardSummaryFixture, emptyDashboardSummaryFixture } from "../test/fixtures";
+import { dashboardSummaryFixture, emptyDashboardSummaryFixture, findingDetailFixture } from "../test/fixtures";
 
 afterEach(() => {
   cleanup();
@@ -51,5 +52,28 @@ describe("DashboardPage", () => {
     renderDashboard();
 
     await waitFor(() => expect(screen.getByText("ECDAT API is unavailable")).toBeInTheDocument());
+  });
+
+  it("navigates a priority finding to the real Finding Detail page using the backend's own finding_id", async () => {
+    mockApi([
+      ["/findings/crypto_b63e5ab02bb7", 200, { ...findingDetailFixture, finding: { ...findingDetailFixture.finding, id: "crypto_b63e5ab02bb7", algorithm: "MD5" } }],
+      ["/dashboard/summary", 200, dashboardSummaryFixture],
+      ["/runtime/snapshots", 200, []],
+      ["/repositories", 200, []],
+    ]);
+
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <Routes>
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/findings/:findingId" element={<FindingDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const link = await screen.findByRole("link", { name: /MD5/ });
+    fireEvent.click(link);
+
+    await waitFor(() => expect(screen.getByText(/GET \/api\/v1\/findings\/crypto_b63e5ab02bb7/)).toBeInTheDocument());
   });
 });

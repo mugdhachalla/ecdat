@@ -11,14 +11,15 @@ import {
 } from "../../components/primitives";
 import { enumLabel } from "../../utils/format";
 
-function ChecklistBlock({ title, items }) {
+function ChecklistGroup({ eyebrow, question, items }) {
   if (!items || items.length === 0) return null;
   return (
     <div>
-      <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">{title}</h4>
+      <div className="text-[10px] font-semibold uppercase tracking-widest text-accent">{eyebrow}</div>
+      <h4 className="mt-0.5 text-xs font-medium text-ink-secondary">{question}</h4>
       <ul className="mt-2 space-y-1.5">
         {items.map((item, i) => (
-          <li key={i} className="flex gap-2 text-sm text-ink-secondary">
+          <li key={i} className="flex gap-2 text-sm text-ink-primary">
             <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-ink-faint" aria-hidden="true" />
             {item}
           </li>
@@ -34,6 +35,11 @@ function ChecklistBlock({ title, items }) {
  * see docs/api_specification.md Section 8). `migration_priority` here is
  * never recomputed; it is required to equal PQCRecommendation.migration_priority
  * exactly, and this component does not re-derive it.
+ *
+ * Phase 2: the five checklist arrays are grouped into UNDERSTAND / MIGRATE /
+ * PREPARE / VALIDATE / VERIFY -- a relabeling of the existing fields into a
+ * more actionable reading order, not a new field or a new decision. No
+ * readiness score is computed; each group either has items or is omitted.
  */
 export function MigrationSection({ migration, unavailableReason }) {
   if (!migration) {
@@ -60,6 +66,12 @@ export function MigrationSection({ migration, unavailableReason }) {
           right={migration.manual_review_required && <Badge tone="severity-medium">MANUAL REVIEW REQUIRED</Badge>}
         />
 
+        {/* UNDERSTAND: what is currently happening. */}
+        <div className="mb-5 rounded-md bg-surface p-3">
+          <div className="text-[10px] font-semibold uppercase tracking-widest text-accent">Understand</div>
+          <p className="mt-1 text-sm text-ink-secondary">{migration.explanation}</p>
+        </div>
+
         <DetailGrid columns={4}>
           <DetailField label="Guidance Type" value={enumLabel(migration.guidance_type)} />
           <DetailField label="Recommended Target" value={migration.recommended_target} mono />
@@ -78,10 +90,10 @@ export function MigrationSection({ migration, unavailableReason }) {
         )}
 
         <div className="mt-6 grid grid-cols-1 gap-6 border-t border-border-subtle pt-5 sm:grid-cols-2">
-          <ChecklistBlock title="What Should Be Changed" items={migration.recommended_actions} />
-          <ChecklistBlock title="What Should Be Investigated First" items={migration.pre_migration_checks} />
-          <ChecklistBlock title="What Should Be Prepared" items={migration.compatibility_considerations} />
-          <ChecklistBlock title="How To Validate The Change" items={migration.validation_steps} />
+          <ChecklistGroup eyebrow="Migrate" question="What should change?" items={migration.recommended_actions} />
+          <ChecklistGroup eyebrow="Prepare" question="What should engineering investigate first?" items={migration.pre_migration_checks} />
+          <ChecklistGroup eyebrow="Validate" question="What should be tested?" items={migration.validation_steps} />
+          <ChecklistGroup eyebrow="Verify" question="What should be confirmed for compatibility?" items={migration.compatibility_considerations} />
         </div>
 
         {migration.unknown_factors.length > 0 && (
@@ -96,8 +108,6 @@ export function MigrationSection({ migration, unavailableReason }) {
             </ul>
           </div>
         )}
-
-        <p className="mt-5 text-sm text-ink-secondary">{migration.explanation}</p>
       </CardBody>
     </Card>
   );
