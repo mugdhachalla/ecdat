@@ -1,0 +1,101 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { AppShell } from "../components/layout/AppShell";
+import {
+  PageHeader,
+  LoadingState,
+  ErrorState,
+  EmptyState,
+  DataTable,
+  SeverityBadge,
+  ConfidenceBadge,
+  AlgorithmBadge,
+  QuantumStatusBadge,
+} from "../components/primitives";
+import { useFindings } from "../hooks/useFindings";
+import { FindingsFilterBar } from "../sections/findings/FindingsFilterBar";
+import { PaginationBar } from "../sections/findings/PaginationBar";
+import { formatLocation } from "../utils/format";
+
+const DEFAULT_FILTERS = { page: 1, page_size: 25, sort_by: "finding_id", sort_dir: "asc" };
+
+export function FindingsListPage() {
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const navigate = useNavigate();
+  const { status, data, error, reload } = useFindings(filters);
+
+  const columns = [
+    {
+      key: "algorithm",
+      header: "Algorithm",
+      render: (row) => <AlgorithmBadge algorithm={row.finding.algorithm} variant={row.finding.variant} />,
+    },
+    {
+      key: "operation",
+      header: "Operation",
+      render: (row) => <span className="text-ink-secondary">{row.finding.operation}</span>,
+    },
+    {
+      key: "location",
+      header: "Location",
+      render: (row) => <span className="font-mono text-xs text-ink-secondary">{formatLocation(row.finding.file, row.finding.line)}</span>,
+    },
+    {
+      key: "risk",
+      header: "Risk",
+      render: (row) => <SeverityBadge value={row.latest_overall_risk_classification} />,
+    },
+    {
+      key: "confidence",
+      header: "Confidence",
+      render: (row) => (
+        <ConfidenceBadge classification={row.latest_confidence_classification} score={row.latest_confidence_score} />
+      ),
+    },
+    {
+      key: "quantum",
+      header: "Quantum Status",
+      render: (row) =>
+        row.latest_quantum_vulnerability_status ? (
+          <QuantumStatusBadge value={row.latest_quantum_vulnerability_status} />
+        ) : (
+          <span className="text-ink-faint">—</span>
+        ),
+    },
+  ];
+
+  return (
+    <AppShell title="Findings">
+      <PageHeader
+        eyebrow="Cryptographic Inventory"
+        title="Findings"
+        description="GET /api/v1/findings — every column is a backend value; sorting/filtering happens server-side."
+      />
+
+      <FindingsFilterBar filters={filters} onChange={setFilters} />
+
+      {status === "loading" && <LoadingState label="Loading findings…" rows={8} />}
+      {status === "error" && <ErrorState error={error} onRetry={reload} />}
+
+      {status === "success" && data.items.length === 0 && (
+        <EmptyState
+          title="No findings match these filters"
+          description="Try clearing filters, or scan a repository via POST /api/v1/scans if none has been scanned yet."
+        />
+      )}
+
+      {status === "success" && data.items.length > 0 && (
+        <div className="rounded-lg border border-border bg-surface-raised">
+          <DataTable
+            columns={columns}
+            rows={data.items}
+            rowKey={(row) => row.finding.id}
+            onRowClick={(row) => navigate(`/findings/${row.finding.id}`)}
+          />
+        </div>
+      )}
+
+      {status === "success" && <PaginationBar pagination={data.pagination} onPageChange={(page) => setFilters((f) => ({ ...f, page }))} />}
+    </AppShell>
+  );
+}
