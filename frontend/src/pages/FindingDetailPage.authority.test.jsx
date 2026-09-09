@@ -78,4 +78,21 @@ describe("FindingDetailPage — no client-side intelligence calculation", () => 
     await waitFor(() => expect(screen.getAllByText("SOME-FUTURE-MECHANISM").length).toBeGreaterThan(0));
     expect(screen.queryByText("ML-DSA")).not.toBeInTheDocument();
   });
+
+  it("renders a fully contradictory combined fixture (LOW risk + SOME_FUTURE_MECHANISM + CRITICAL migration priority) exactly as supplied", async () => {
+    // Combines three independently-contradictory backend values in one
+    // response to prove the frontend applies no cross-field consistency
+    // logic of its own -- it is purely a renderer.
+    renderWithFixture({
+      risk: { overall_risk_classification: "LOW", cryptographic_severity: "LOW" },
+      pqc: { primary_candidate: "SOME_FUTURE_MECHANISM", migration_priority: "CRITICAL" },
+      migration: { recommended_target: "SOME_FUTURE_MECHANISM", migration_priority: "CRITICAL", alternate_targets: [] },
+    });
+
+    await waitFor(() => expect(screen.getAllByText("LOW").length).toBeGreaterThan(0));
+    expect(screen.getAllByText("SOME_FUTURE_MECHANISM").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("CRITICAL").length).toBeGreaterThan(0);
+    expect(screen.queryByText("ML-DSA")).not.toBeInTheDocument();
+    expect(screen.queryByText("HIGH")).not.toBeInTheDocument();
+  });
 });

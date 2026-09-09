@@ -3,6 +3,7 @@ import { AppShell } from "../components/layout/AppShell";
 import { PageHeader, LoadingState, ErrorState } from "../components/primitives";
 import { useFindingDetail } from "../hooks/useFindingDetail";
 import { FindingHero } from "../sections/findingDetail/FindingHero";
+import { PipelineStepper } from "../sections/findingDetail/PipelineStepper";
 import { DiscoverySection } from "../sections/findingDetail/DiscoverySection";
 import { EvidenceSection } from "../sections/findingDetail/EvidenceSection";
 import { ConfidenceSection } from "../sections/findingDetail/ConfidenceSection";
@@ -41,6 +42,7 @@ export function FindingDetailPage() {
       {status === "success" && (
         <div className="space-y-6">
           <FindingHero detail={detail} />
+          <PipelineStepper detail={detail} />
           <DiscoverySection finding={detail.finding} />
           <EvidenceSection evidence={detail.evidence} />
           <ConfidenceSection risk={detail.risk_assessment} />

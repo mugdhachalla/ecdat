@@ -17,7 +17,7 @@ export function RuntimeSection({ runtime }) {
   const guidance = RUNTIME_OUTCOME_GUIDANCE[runtime.outcome];
 
   return (
-    <Card>
+    <Card id="finding-section-7">
       <CardBody>
         <SectionHeader
           index={7}

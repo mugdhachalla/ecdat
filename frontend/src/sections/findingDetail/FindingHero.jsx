@@ -4,6 +4,7 @@ import {
   SeverityBadge,
   QuantumStatusBadge,
   StatusBadge,
+  Badge,
 } from "../../components/primitives";
 import { formatLocation, enumLabel } from "../../utils/format";
 
@@ -15,10 +16,17 @@ import { formatLocation, enumLabel } from "../../utils/format";
  * showing a fabricated placeholder value.
  */
 export function FindingHero({ detail }) {
-  const { finding, risk_assessment: risk, pqc_recommendation: pqc } = detail;
+  const { finding, risk_assessment: risk, pqc_recommendation: pqc, migration_guidance: migration } = detail;
+  const manualReviewRequired = Boolean(pqc?.requires_manual_review || migration?.manual_review_required);
 
   return (
     <div className="rounded-lg border border-border bg-surface-raised p-6 shadow-panel">
+      {manualReviewRequired && (
+        <div className="mb-4 flex items-center gap-2 rounded-md border border-severity-medium/40 bg-severity-medium/10 px-3 py-2 text-sm font-medium text-severity-medium">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-severity-medium" aria-hidden="true" />
+          Manual review required before acting on this finding's recommendation.
+        </div>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-6">
         <div>
           <div className="flex items-center gap-2">
@@ -33,9 +41,10 @@ export function FindingHero({ detail }) {
           {risk ? (
             <ConfidenceBadge classification={risk.confidence_classification} score={risk.confidence_score} />
           ) : (
-            <StatusBadge value="UNCERTAIN" />
+            <Badge tone="unknown">NOT YET ASSESSED</Badge>
           )}
           {risk && <SeverityBadge value={risk.overall_risk_classification} />}
+          {risk && risk.assessment_state === "UNCERTAIN" && <StatusBadge value="UNCERTAIN" />}
           {pqc && <QuantumStatusBadge value={pqc.quantum_vulnerability_status} />}
         </div>
       </div>

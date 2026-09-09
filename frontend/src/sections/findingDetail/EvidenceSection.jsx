@@ -24,7 +24,7 @@ export function EvidenceSection({ evidence }) {
   const grouped = groupBySource(evidence);
 
   return (
-    <Card>
+    <Card id="finding-section-2">
       <CardBody>
         <SectionHeader
           index={2}

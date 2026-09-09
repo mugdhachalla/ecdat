@@ -60,6 +60,19 @@ describe("DriftPage", () => {
     expect(screen.getByText("ECDSA")).toBeInTheDocument();
   });
 
+  it("never renders an invented severity/risk label for a drift event", async () => {
+    mockApi([["/runtime/drift", 200, driftReportFixture]]);
+
+    renderDrift();
+
+    await waitFor(() => expect(screen.getByText("Algorithm Changed")).toBeInTheDocument());
+    // DriftEvent carries no severity/risk field -- none of these words should
+    // ever appear on this page, since nothing on it is a severity value.
+    for (const word of ["CRITICAL", "HIGH", "MEDIUM", "LOW"]) {
+      expect(screen.queryByText(word)).not.toBeInTheDocument();
+    }
+  });
+
   it("shows an explicit not-enough-snapshots empty state on 404, not a generic error", async () => {
     mockApi([["/runtime/drift", 404, { error: "NOT_FOUND", message: "Fewer than two snapshots exist.", details: null }]]);
 

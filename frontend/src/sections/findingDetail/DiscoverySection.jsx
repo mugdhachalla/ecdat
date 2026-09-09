@@ -3,7 +3,7 @@ import { Card, CardBody, SectionHeader, DetailField, DetailGrid } from "../../co
 /** Section 1: Discovery -- raw CryptoFinding fields, verbatim. */
 export function DiscoverySection({ finding }) {
   return (
-    <Card>
+    <Card id="finding-section-1">
       <CardBody>
         <SectionHeader index={1} title="Discovery" description="Normalized CryptoFinding produced by the Discovery scanners" />
         <DetailGrid>

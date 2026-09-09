@@ -34,6 +34,39 @@ describe("DashboardPage", () => {
     expect(screen.getByText(/3 files scanned/)).toBeInTheDocument();
   });
 
+  it("shows a Needs Attention banner driven entirely by real summary counts", async () => {
+    mockApi([
+      ["/dashboard/summary", 200, dashboardSummaryFixture],
+      ["/runtime/snapshots", 200, []],
+      ["/repositories", 200, []],
+    ]);
+
+    renderDashboard();
+
+    await waitFor(() => expect(screen.getByText("Needs Attention")).toBeInTheDocument());
+    // dashboardSummaryFixture: critical_risk=1, quantum_vulnerable=1, pqc_migration_candidates=1, not_yet_assessed=0
+    expect(screen.getByText("1 CRITICAL risk finding")).toBeInTheDocument();
+    expect(screen.getByText("1 quantum-vulnerable finding")).toBeInTheDocument();
+    expect(screen.getByText("1 PQC migration candidate")).toBeInTheDocument();
+    expect(screen.queryByText(/not yet risk-assessed/)).not.toBeInTheDocument();
+  });
+
+  it("shows an all-clear Needs Attention message when the backend reports zero concerning counts", async () => {
+    mockApi([
+      ["/dashboard/summary", 200, { ...dashboardSummaryFixture, critical_risk: 0, quantum_vulnerable: 0, pqc_migration_candidates: 0, not_yet_assessed: 0 }],
+      ["/runtime/snapshots", 200, []],
+      ["/repositories", 200, []],
+    ]);
+
+    renderDashboard();
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("No CRITICAL-risk findings, no PQC migration candidates, and every finding has been risk-assessed."),
+      ).toBeInTheDocument(),
+    );
+  });
+
   it("shows an explicit empty state when the backend reports zero findings, never fake data", async () => {
     mockApi([
       ["/dashboard/summary", 200, emptyDashboardSummaryFixture],

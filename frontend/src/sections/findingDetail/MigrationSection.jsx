@@ -44,7 +44,7 @@ function ChecklistGroup({ eyebrow, question, items }) {
 export function MigrationSection({ migration, unavailableReason }) {
   if (!migration) {
     return (
-      <Card>
+      <Card id="finding-section-6">
         <CardBody>
           <SectionHeader index={6} title="Migration Guidance" description="Actionable migration path, generated on demand" />
           <EmptyState

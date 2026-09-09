@@ -14,7 +14,7 @@ import { enumLabel } from "../../utils/format";
 export function PqcSection({ pqc }) {
   if (!pqc) {
     return (
-      <Card>
+      <Card id="finding-section-5">
         <CardBody>
           <SectionHeader index={5} title="PQC Decision" description="Post-quantum migration recommendation" />
           <p className="text-sm text-ink-muted">No PQC recommendation available yet for this finding.</p>
