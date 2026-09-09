@@ -9,12 +9,14 @@
  * usage?" -- the per-finding, filterable/sortable list). See
  * pages/InventoryPage.jsx and pages/FindingsListPage.jsx.
  *
- * PQC Migration is real too: it reuses the Findings screen scoped to a real
- * backend filter (quantum_vulnerability_status=QUANTUM_VULNERABLE) rather
- * than a new frontend aggregation engine -- see pages/PqcMigrationPage.jsx.
- * Migration Guidance stays a placeholder: there is no bulk/aggregate
- * Migration Guidance endpoint, only a per-finding one already shown on
- * Finding Detail (docs/frontend_api_gaps.md).
+ * PQC Migration and Migration Guidance are both real (Phase 3): each scopes
+ * the Findings screen's own real backend filter
+ * (quantum_vulnerability_status=QUANTUM_VULNERABLE) and joins it with each
+ * finding's real per-finding PQCRecommendation / MigrationGuidance -- see
+ * pages/PQC.jsx and pages/Migration.jsx. Neither page introduces a new
+ * frontend aggregation engine; there is still no bulk/aggregate endpoint
+ * for either on the backend (docs/frontend_api_gaps.md), so both pages
+ * bound their per-finding fetch fan-out the same way Runtime already does.
  */
 export const NAV_SECTIONS = [
   {
@@ -36,7 +38,7 @@ export const NAV_SECTIONS = [
     title: "Post-Quantum",
     items: [
       { label: "PQC Migration", to: "/pqc", status: "active" },
-      { label: "Migration Guidance", to: "/migration", status: "placeholder" },
+      { label: "Migration Guidance", to: "/migration", status: "active" },
     ],
   },
   {
