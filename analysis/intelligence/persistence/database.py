@@ -32,7 +32,19 @@ def connect(db_path: Union[str, Path] = DEFAULT_DB_PATH) -> sqlite3.Connection:
     if path_str != ":memory:":
         Path(path_str).parent.mkdir(parents=True, exist_ok=True)
 
-    conn = sqlite3.connect(path_str)
+    # check_same_thread=False: FastAPI dispatches a sync generator dependency's
+    # pre-yield (open) and post-yield (close) code via run_in_threadpool, and
+    # the two calls are not guaranteed the same worker thread -- so a
+    # request-scoped connection's own open and close can legitimately happen
+    # on different OS threads even though they are never used concurrently
+    # from more than one thread at a time. sqlite3's default same-thread
+    # check assumes concurrent multi-thread use, which this per-request,
+    # strictly-sequential lifecycle never does; disabling the check here only
+    # removes that overly strict assumption; it does not introduce shared or
+    # concurrent access to one connection (see analysis/api/dependencies.py's
+    # get_connection(), which still opens exactly one connection per request
+    # and closes it at the end of that same request).
+    conn = sqlite3.connect(path_str, check_same_thread=False)
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.row_factory = sqlite3.Row
     return conn
