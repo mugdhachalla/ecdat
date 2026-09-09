@@ -5,17 +5,12 @@ import { FindingsListPage } from "./pages/FindingsListPage";
 import { FindingDetailPage } from "./pages/FindingDetailPage";
 import { RuntimePage } from "./pages/RuntimePage";
 import { DriftPage } from "./pages/DriftPage";
-import { PqcMigrationPage } from "./pages/PqcMigrationPage";
+import { PQC } from "./pages/PQC";
+import { Migration } from "./pages/Migration";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 
 const PLACEHOLDER_ROUTES = [
-  {
-    path: "/migration",
-    title: "Migration Guidance",
-    description:
-      "Migration Guidance is generated per finding by the real MigrationPipeline and is already visible on every Finding Detail page. There is no bulk/aggregate Migration Guidance endpoint yet — see PQC Migration for a filtered list of findings to start from.",
-  },
   { path: "/graph", title: "Knowledge Graph", description: "Relationships between assets, algorithms, and endpoints." },
   { path: "/cbom", title: "CBOM", description: "Cryptographic Bill of Materials export." },
   { path: "/settings", title: "Settings", description: "Scan defaults, risk context, and PQC policy configuration." },
@@ -32,7 +27,8 @@ export default function App() {
         <Route path="/findings/:findingId" element={<FindingDetailPage />} />
         <Route path="/runtime" element={<RuntimePage />} />
         <Route path="/drift" element={<DriftPage />} />
-        <Route path="/pqc" element={<PqcMigrationPage />} />
+        <Route path="/pqc" element={<PQC />} />
+        <Route path="/migration" element={<Migration />} />
         {PLACEHOLDER_ROUTES.map((route) => (
           <Route key={route.path} path={route.path} element={<PlaceholderPage title={route.title} description={route.description} />} />
         ))}
