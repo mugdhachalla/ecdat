@@ -19,3 +19,8 @@ env/
 # OS
 .DS_Store
 Thumbs.db
+
+# ECDAT local SQLite persistence (schema creation code is committed;
+# the generated database file itself is a local runtime artifact)
+data/*.db
+data/*.sqlite3
