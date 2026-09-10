@@ -165,6 +165,51 @@ SCHEMA_STATEMENTS: List[str] = [
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_recommendations_finding_id ON recommendations(finding_id)",
+
+    # -------------------------------------------------------------------
+    # runtime_snapshots / runtime_observations: RuntimeSnapshot and its
+    # RuntimeObservations (analysis/intelligence/contracts/runtime_contract.py).
+    # Stores exactly what the Runtime Observer/pipeline produced; no
+    # comparison, corroboration, or drift logic exists anywhere in this
+    # file. Keyed directly by the contract's own deterministic
+    # snapshot_id/observation id (SHA-256 prefixes of content, excluding
+    # timestamp) -- never a second, unrelated identity -- so re-observing
+    # an unchanged TLS/certificate state upserts onto the same row instead
+    # of accumulating duplicates, while a genuinely different observation
+    # (a changed cipher, cert, or TLS version) naturally gets a new id and
+    # a new row, per docs/runtime_model_specification.md's id derivation.
+    # -------------------------------------------------------------------
+    """
+    CREATE TABLE IF NOT EXISTS runtime_snapshots (
+        id           TEXT PRIMARY KEY,
+        captured_at  TEXT NOT NULL,
+        model_version TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_runtime_snapshots_captured_at ON runtime_snapshots(captured_at)",
+
+    """
+    CREATE TABLE IF NOT EXISTS runtime_observations (
+        id                        TEXT PRIMARY KEY,
+        snapshot_id               TEXT NOT NULL REFERENCES runtime_snapshots(id),
+        endpoint                  TEXT NOT NULL,
+        tls_version                TEXT,
+        cipher_suite               TEXT,
+        certificate_subject        TEXT,
+        certificate_issuer         TEXT,
+        certificate_fingerprint    TEXT,
+        certificate_not_before     TEXT,
+        certificate_not_after      TEXT,
+        key_type                   TEXT,
+        key_size                   INTEGER,
+        signature_algorithm        TEXT,
+        derived_algorithms         TEXT NOT NULL,
+        unavailable_fields         TEXT NOT NULL,
+        observed_at                TEXT NOT NULL,
+        observer_name              TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_runtime_observations_snapshot_id ON runtime_observations(snapshot_id)",
 ]
 
 

@@ -5,9 +5,8 @@ This module invents no matching algorithm. The deterministic association
 rule is:
 
     1. Take the most recently captured RuntimeSnapshot from the existing
-       SnapshotStore (its own list_snapshots() ordering, which sorts
-       filenames lexicographically by their ISO-8601 timestamp prefix --
-       see analysis/intelligence/runtime/snapshots/store.py).
+       persistence layer (analysis/intelligence/persistence/runtime.py),
+       ordered by captured_at.
     2. Run the existing ComparisonEngine (the same engine RuntimePipeline
        itself uses) against exactly that one finding and that snapshot's
        observations.
@@ -23,34 +22,42 @@ through to that same engine rather than fabricating a result itself, so the
 "no coverage" state is still the engine's own NO_RUNTIME_COVERAGE outcome,
 not an API-layer invention.
 
-No Runtime intelligence file is modified to support this: SnapshotStore and
-ComparisonEngine are used exactly as they already exist.
+No Runtime intelligence file is modified to support this: ComparisonEngine
+and DriftEngine are used exactly as they already exist. Snapshots/
+observations are now read from SQLite (via the same per-request `conn`
+every other route already uses) instead of the JSON SnapshotStore, so the
+CLI's persisted `observe` output and the dashboard/API read from the same
+source of truth -- see analysis/intelligence/persistence/runtime.py.
 """
 
+import sqlite3
 from typing import Any, Dict, List, Optional
 
-from analysis.intelligence.contracts.runtime_contract import DriftReport, RuntimeComparisonResult, RuntimeSnapshot
+from analysis.intelligence.contracts.runtime_contract import DriftReport, RuntimeComparisonResult
+from analysis.intelligence.persistence.runtime import (
+    get_latest_two_runtime_snapshots,
+    get_runtime_snapshot,
+    list_runtime_snapshots,
+)
 from analysis.intelligence.runtime.comparison.engine import ComparisonEngine
 from analysis.intelligence.runtime.drift.engine import DriftEngine
-from analysis.intelligence.runtime.snapshots.store import SnapshotStore
 
 
 def get_runtime_status_for_finding(
+    conn: sqlite3.Connection,
     finding: Any,
-    snapshot_store: Optional[SnapshotStore] = None,
     comparison_engine: Optional[ComparisonEngine] = None,
 ) -> RuntimeComparisonResult:
     """
     Return the authoritative RuntimeComparisonResult for one finding against
-    the most recent snapshot, or an engine-produced NO_RUNTIME_COVERAGE
-    result if no snapshot has ever been captured.
+    the most recent persisted snapshot, or an engine-produced
+    NO_RUNTIME_COVERAGE result if no snapshot has ever been captured.
     """
-    store = snapshot_store or SnapshotStore()
     engine = comparison_engine or ComparisonEngine()
 
-    snapshot_paths = store.list_snapshots()
-    if snapshot_paths:
-        snapshot = store.load(snapshot_paths[-1])
+    snapshots = list_runtime_snapshots(conn)
+    if snapshots:
+        snapshot = snapshots[-1]
         observations = snapshot.observations
         snapshot_id = snapshot.snapshot_id
     else:
@@ -78,46 +85,36 @@ def get_runtime_status_for_finding(
     )
 
 
-def list_snapshot_summaries(snapshot_store: Optional[SnapshotStore] = None) -> List[Dict[str, Any]]:
+def list_snapshot_summaries(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
     """
     Metadata-only snapshot listing (Step 17): id, timestamp, and observation
     count -- never the observations themselves (LOCKED DECISION 2: "Runtime
     remains metadata only. Do not expose payload contents.").
     """
-    store = snapshot_store or SnapshotStore()
-    summaries = []
-    for path in store.list_snapshots():
-        snapshot = store.load(path)
-        summaries.append(
-            {
-                "snapshot_id": snapshot.snapshot_id,
-                "captured_at": snapshot.captured_at,
-                "observation_count": len(snapshot.observations),
-            }
-        )
-    return summaries
+    return [
+        {"snapshot_id": s.snapshot_id, "captured_at": s.captured_at, "observation_count": len(s.observations)}
+        for s in list_runtime_snapshots(conn)
+    ]
 
 
-def get_snapshot_summary(snapshot_id: str, snapshot_store: Optional[SnapshotStore] = None) -> Optional[Dict[str, Any]]:
+def get_snapshot_summary(conn: sqlite3.Connection, snapshot_id: str) -> Optional[Dict[str, Any]]:
     """Metadata for one snapshot by its snapshot_id, or None if not found."""
-    for summary in list_snapshot_summaries(snapshot_store):
-        if summary["snapshot_id"] == snapshot_id:
-            return summary
-    return None
+    snapshot = get_runtime_snapshot(conn, snapshot_id)
+    if snapshot is None:
+        return None
+    return {"snapshot_id": snapshot.snapshot_id, "captured_at": snapshot.captured_at, "observation_count": len(snapshot.observations)}
 
 
 def get_latest_drift(
-    snapshot_store: Optional[SnapshotStore] = None,
+    conn: sqlite3.Connection,
     drift_engine: Optional[DriftEngine] = None,
 ) -> Optional[DriftReport]:
     """
     Drift between the two most recently captured snapshots (Step 19), via
     the existing DriftEngine -- no second drift engine, no persistence of
-    the result (Runtime's JSON snapshot model remains authoritative). None
-    if fewer than two snapshots exist yet.
+    the drift result itself. None if fewer than two snapshots exist yet.
     """
-    store = snapshot_store or SnapshotStore()
-    pair = store.latest_two()
+    pair = get_latest_two_runtime_snapshots(conn)
     if pair is None:
         return None
     before, after = pair

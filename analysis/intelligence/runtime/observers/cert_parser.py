@@ -150,3 +150,26 @@ class CryptographyBackedCertificateParser(CertificateParserStrategy):
             signature_algorithm=cert.signature_algorithm_oid._name,
             unavailable_fields=(),
         )
+
+
+def best_available_parser() -> CertificateParserStrategy:
+    """
+    The strongest certificate parser this environment can actually run:
+    `CryptographyBackedCertificateParser` (reads key_type/key_size/
+    signature_algorithm straight from the certificate's DER bytes -- still
+    metadata only, no private key, no decryption) if the optional
+    `cryptography` package is installed, else `StdlibCertificateParser`
+    (leaves those three fields honestly unavailable rather than guessing).
+
+    This is a selection helper only -- it adds no parsing logic of its own,
+    and never fabricates a value neither strategy could determine. Used by
+    RuntimePipeline's default observer construction (the real production/CLI
+    path) so a real demo environment with `cryptography` installed gets the
+    richer fields; StdlibSSLTLSObserver's own bare default is left
+    unchanged so existing tests asserting the stdlib-only behavior
+    (analysis/intelligence/runtime/tests/test_tls_observer.py) still pass.
+    """
+    try:
+        return CryptographyBackedCertificateParser()
+    except RuntimeError:
+        return StdlibCertificateParser()

@@ -22,7 +22,6 @@ from analysis.intelligence.persistence.risk import (
     list_risk_assessments_for_finding,
 )
 from analysis.api.services.runtime_service import get_runtime_status_for_finding
-from analysis.intelligence.runtime.snapshots.store import SnapshotStore
 
 _migration_pipeline = MigrationPipeline()
 
@@ -49,9 +48,7 @@ def get_finding_bundle(conn: sqlite3.Connection, finding_id: str) -> Optional[Di
     }
 
 
-def compose_migration_guidance(
-    conn: sqlite3.Connection, finding_id: str, snapshot_store: Optional[SnapshotStore] = None
-) -> Optional[Dict[str, Any]]:
+def compose_migration_guidance(conn: sqlite3.Connection, finding_id: str) -> Optional[Dict[str, Any]]:
     """
     Returns {"migration_guidance": MigrationGuidance | None, "unavailable_reason": str | None},
     or None if the finding itself does not exist (caller raises 404).
@@ -86,7 +83,7 @@ def compose_migration_guidance(
             ),
         }
 
-    runtime_result = get_runtime_status_for_finding(bundle["finding"], snapshot_store=snapshot_store)
+    runtime_result = get_runtime_status_for_finding(conn, bundle["finding"])
     guidance = _migration_pipeline.generate_guidance(
         finding=bundle["finding"],
         confidence=None,
@@ -97,9 +94,7 @@ def compose_migration_guidance(
     return {"migration_guidance": guidance, "unavailable_reason": None}
 
 
-def get_finding_detail(
-    conn: sqlite3.Connection, finding_id: str, snapshot_store: Optional[SnapshotStore] = None
-) -> Optional[Dict[str, Any]]:
+def get_finding_detail(conn: sqlite3.Connection, finding_id: str) -> Optional[Dict[str, Any]]:
     """
     Full composed investigation view: finding, evidence, latest risk, latest
     PQC, on-demand migration guidance, and the finding's runtime comparison
@@ -109,7 +104,7 @@ def get_finding_detail(
     if bundle is None:
         return None
 
-    runtime_result = get_runtime_status_for_finding(bundle["finding"], snapshot_store=snapshot_store)
+    runtime_result = get_runtime_status_for_finding(conn, bundle["finding"])
 
     migration_guidance = None
     if bundle["risk_assessment"] is not None and bundle["pqc_recommendation"] is not None:

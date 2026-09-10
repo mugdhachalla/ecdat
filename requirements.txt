@@ -1,3 +1,10 @@
 fastapi>=0.115.0
 uvicorn[standard]>=0.30.0
 pydantic>=2.9.0
+# Enables analysis/intelligence/runtime/observers/cert_parser.py's
+# CryptographyBackedCertificateParser to read key_type/key_size/
+# signature_algorithm straight from a certificate's DER bytes (still
+# metadata only -- no private key material, no payload decryption). The
+# Runtime Observer falls back to stdlib-only parsing (unavailable fields,
+# never fabricated) if this package is absent.
+cryptography>=42.0.0

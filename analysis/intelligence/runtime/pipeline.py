@@ -8,6 +8,7 @@ DriftStrategy implementations (Dependency Inversion, same as RiskEngine
 and ConfidencePipeline).
 """
 
+import os
 from pathlib import Path
 import sys
 from typing import Optional, Sequence, Union
@@ -22,6 +23,7 @@ from analysis.intelligence.contracts.runtime_contract import ComparisonReport, D
 from analysis.intelligence.runtime.base import ComparisonStrategy, DriftStrategy, RuntimeObserverStrategy
 from analysis.intelligence.runtime.comparison.engine import ComparisonEngine
 from analysis.intelligence.runtime.drift.engine import DriftEngine
+from analysis.intelligence.runtime.observers.cert_parser import best_available_parser
 from analysis.intelligence.runtime.observers.tls_observer import StdlibSSLTLSObserver, default_iso_clock
 from analysis.intelligence.runtime.snapshots.store import SnapshotStore
 
@@ -37,7 +39,14 @@ class RuntimePipeline:
         snapshot_store: Optional[SnapshotStore] = None,
         clock=default_iso_clock,
     ):
-        self.observer: RuntimeObserverStrategy = observer or StdlibSSLTLSObserver(clock=clock)
+        # best_available_parser() only chooses between the two existing
+        # parser strategies (cert_parser.py) -- it adds no new parsing logic.
+        # StdlibSSLTLSObserver's own bare-constructor default is untouched,
+        # so tests that construct it directly (test_tls_observer.py,
+        # test_docker_integration.py) keep exercising stdlib-only behavior.
+        self.observer: RuntimeObserverStrategy = observer or StdlibSSLTLSObserver(
+            cert_parser=best_available_parser(), clock=clock
+        )
         self.comparison: ComparisonStrategy = comparison or ComparisonEngine(clock=clock)
         self.drift: DriftStrategy = drift or DriftEngine(clock=clock)
         self.snapshot_store: SnapshotStore = snapshot_store or SnapshotStore()
@@ -79,7 +88,26 @@ def main():
             if not endpoints:
                 print(f"Usage: python3 {sys.argv[0]} observe <endpoint> [endpoint...]", file=sys.stderr)
                 sys.exit(1)
-            print(pipeline.observe_endpoints(endpoints).to_json())
+            snapshot = pipeline.observe_endpoints(endpoints)
+
+            # Persistence is deliberately kept out of RuntimePipeline/observe_endpoints()
+            # itself (observation stays a pure computation, same separation the
+            # class already had) -- this CLI boundary is the explicit, minimal
+            # persistence path so the snapshot becomes real application state
+            # instead of only stdout. Uses the exact same database the API/
+            # dashboard reads from (analysis/intelligence/persistence/database.py's
+            # own default, honoring ECDAT_DB_PATH exactly like the API layer does).
+            from analysis.intelligence.persistence.database import DEFAULT_DB_PATH, create_database
+            from analysis.intelligence.persistence.runtime import save_runtime_snapshot
+
+            db_path = os.environ.get("ECDAT_DB_PATH", DEFAULT_DB_PATH)
+            conn = create_database(db_path)
+            try:
+                save_runtime_snapshot(conn, snapshot)
+            finally:
+                conn.close()
+
+            print(snapshot.to_json())
 
         elif command == "compare":
             if len(sys.argv) < 4:

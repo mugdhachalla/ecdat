@@ -6,7 +6,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query
 
-from analysis.api.dependencies import get_connection, get_snapshot_store
+from analysis.api.dependencies import get_connection
 from analysis.api.errors import NotFoundError
 from analysis.api.schemas.common import PaginatedResponse, PaginationMeta
 from analysis.api.schemas.findings import (
@@ -23,7 +23,6 @@ from analysis.api.services import finding_service
 from analysis.intelligence.persistence.evidence import get_evidence_for_finding
 from analysis.intelligence.persistence.findings import get_finding
 from analysis.api.services.runtime_service import get_runtime_status_for_finding
-from analysis.intelligence.runtime.snapshots.store import SnapshotStore
 
 router = APIRouter(prefix="/findings", tags=["findings"])
 
@@ -88,12 +87,8 @@ def list_findings(
 
 
 @router.get("/{finding_id}", response_model=FindingDetailResponse)
-def get_finding_detail(
-    finding_id: str,
-    conn: sqlite3.Connection = Depends(get_connection),
-    snapshot_store: SnapshotStore = Depends(get_snapshot_store),
-):
-    detail = finding_service.get_finding_detail(conn, finding_id, snapshot_store=snapshot_store)
+def get_finding_detail(finding_id: str, conn: sqlite3.Connection = Depends(get_connection)):
+    detail = finding_service.get_finding_detail(conn, finding_id)
     if detail is None:
         raise NotFoundError(f"Finding '{finding_id}' does not exist.")
     return FindingDetailResponse(
@@ -152,12 +147,8 @@ def get_finding_pqc_history(finding_id: str, conn: sqlite3.Connection = Depends(
 
 
 @router.get("/{finding_id}/migration", response_model=MigrationGuidanceResponse)
-def get_finding_migration(
-    finding_id: str,
-    conn: sqlite3.Connection = Depends(get_connection),
-    snapshot_store: SnapshotStore = Depends(get_snapshot_store),
-):
-    result = finding_service.compose_migration_guidance(conn, finding_id, snapshot_store=snapshot_store)
+def get_finding_migration(finding_id: str, conn: sqlite3.Connection = Depends(get_connection)):
+    result = finding_service.compose_migration_guidance(conn, finding_id)
     if result is None:
         raise NotFoundError(f"Finding '{finding_id}' does not exist.")
     guidance = result["migration_guidance"]
@@ -169,13 +160,9 @@ def get_finding_migration(
 
 
 @router.get("/{finding_id}/runtime", response_model=RuntimeComparisonResultSchema)
-def get_finding_runtime(
-    finding_id: str,
-    conn: sqlite3.Connection = Depends(get_connection),
-    snapshot_store: SnapshotStore = Depends(get_snapshot_store),
-):
+def get_finding_runtime(finding_id: str, conn: sqlite3.Connection = Depends(get_connection)):
     finding = get_finding(conn, finding_id)
     if finding is None:
         raise NotFoundError(f"Finding '{finding_id}' does not exist.")
-    result = get_runtime_status_for_finding(finding, snapshot_store=snapshot_store)
+    result = get_runtime_status_for_finding(conn, finding)
     return RuntimeComparisonResultSchema(**result.to_dict())

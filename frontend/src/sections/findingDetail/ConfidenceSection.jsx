@@ -28,7 +28,7 @@ export function ConfidenceSection({ risk }) {
                   value={risk.confidence_score}
                   tone="confidence-confirmed"
                   label="Belief score"
-                  valueLabel={formatBeliefScore(risk.confidence_score)}
+                  valueLabel={`${formatBeliefScore(risk.confidence_score)} (Belief)`}
                 />
               </div>
             </div>
