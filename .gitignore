@@ -34,3 +34,5 @@ day2.json
 # the generated database file itself is a local runtime artifact)
 data/*.db
 data/*.sqlite3
+
+democommands.txt

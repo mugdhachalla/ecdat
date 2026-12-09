@@ -18,8 +18,9 @@ from analysis.api.routes import dashboard, findings, repositories, runtime, scan
 API_V1_PREFIX = "/api/v1"
 
 # Environment-based CORS (Step 22): a comma-separated allow-list via
-# ECDAT_CORS_ORIGINS, defaulting to the standard local Vite/CRA dev server
-# origins for the not-yet-built React frontend. Never wildcard ("*") by
+# ECDAT_CORS_ORIGINS, defaulting to the standard local dev origins for the
+# React frontend (frontend/): Vite dev server on 5173 and the Docker/nginx
+# frontend on 3000. Never wildcard ("*") by
 # default -- that would also require disabling credentials, and there is no
 # justification for unrestricted production CORS in this MVP.
 _DEFAULT_DEV_ORIGINS = [

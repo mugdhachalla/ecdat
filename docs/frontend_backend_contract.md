@@ -7,6 +7,28 @@
 
 ## 0. Status of This Document
 
+> **Current status (verified 9 December 2026 against commit `34601e6`).**
+> This is a historical Phase 0 analysis. Much of what it reports as missing
+> has since been built:
+> - **Backend API: implemented.** `analysis/api/` exposes 17 routes under
+>   `/api/v1`; see `docs/api_specification.md` for the current reference.
+> - **Frontend: implemented (partial).** `frontend/` (React + Vite) has
+>   Dashboard, Inventory, Findings, Finding Detail, Runtime, Drift, PQC and
+>   Migration pages. Graph, CBOM and Settings are placeholders.
+> - **Runtime persistence: now in SQLite.** Snapshots captured by
+>   `python3 -m analysis.intelligence.runtime.pipeline observe ...` are saved
+>   to the same SQLite database the API reads
+>   (`analysis/intelligence/persistence/runtime.py`). The JSON
+>   `SnapshotStore` (Section 10) is now used only by the CLI `compare`/`drift`
+>   subcommands, which read snapshot files.
+> - **Still true:** `MigrationGuidance` is computed on demand and not persisted
+>   (intentional); `ConfidenceResult` explanation/breakdown is not persisted
+>   as its own table; drift reports are computed on demand and not persisted.
+>
+> Sections 1–19 (and the Phase 0.5 notes in Section 20) are kept as found so the original inspection
+> stays traceable. Where they disagree with the notes above, the notes, the
+> code and `README.md` are authoritative.
+
 This document was produced by inspecting the actual repository as it exists
 today (branch `frontend-phase0`, containing all of `main` through the
 Migration Guidance merge). Every field, enum value, and behavior described
@@ -41,6 +63,27 @@ the codebase actually is.
 ---
 
 ## 1. Architecture Boundary
+
+Current architecture (December 2026):
+
+```mermaid
+flowchart TD
+    A[Discovery] --> B[Evidence]
+    B --> C[Confidence]
+    C --> D[Risk Engine<br/>ECDAT_RISK_V1]
+    D --> E[PQC Decision Engine<br/>ECDAT_PQC_V1]
+    D --> H[(SQLite Persistence)]
+    E --> H
+    A -.->|CryptoFinding| H
+    B -.->|EvidenceItem| H
+    G[Runtime observe CLI<br/>ECDAT_RUNTIME_V1] -->|RuntimeSnapshot| H
+    H --> I[Backend API<br/>analysis/api, /api/v1]
+    I -->|on demand| F[Migration Guidance<br/>ECDAT_MIGRATION_V1]
+    I -->|on demand| K[Comparison / Drift engines]
+    I --> J[Frontend<br/>frontend/, React + Vite]
+```
+
+Phase 0 architecture, as originally recorded (historical):
 
 ```mermaid
 flowchart TD
@@ -412,10 +455,22 @@ browser to parse.
 > HTTP API in front of this database at all (§ Step 4 findings below) — this
 > is the most significant Phase 0 finding. All frontend database access
 > must go through a backend API that does not yet exist.
+>
+> *Superseded (December 2026):* the backend API now exists (`analysis/api/`)
+> and the rule above is enforced through it. Runtime snapshots and
+> observations now also have SQLite tables (see Section 10's note).
 
 ---
 
 ## 10. Runtime Persistence Boundary
+
+> *Superseded (December 2026):* runtime snapshots captured by the `observe`
+> CLI are now persisted in SQLite (`analysis/intelligence/persistence/runtime.py`),
+> and the API's runtime routes read from there. `SnapshotStore` JSON files
+> remain in use only for the CLI `compare` and `drift` subcommands. Drift
+> reports are still computed on demand (between the two most recent
+> persisted snapshots) and are not persisted. The text below is the
+> original Phase 0 finding.
 
 Runtime **already owns its own persistence**:
 `analysis/intelligence/runtime/snapshots/store.py`, class `SnapshotStore`,
@@ -461,6 +516,9 @@ cannot be read back from a stored row. This is listed as a P0 API gap in
 ---
 
 ## 12. API Inventory (Existing Endpoints)
+
+> *Superseded:* the API now exists (17 routes under `/api/v1`). See
+> `docs/api_specification.md` for the current endpoint list. The text below is the original Phase 0 finding.
 
 **Finding: zero HTTP endpoints exist.** A repository-wide search for
 `fastapi`, `FastAPI`, `APIRouter`, and `@app.get`/`@app.post` decorators
@@ -729,7 +787,7 @@ records which of those items Phase 0.5 (branch `backend-api-layer`,
 
 | Section 19 Issue | Phase 0.5 Status |
 | :--- | :--- |
-| No HTTP API exists at all | **Resolved.** 16 endpoints under `/api/v1`; see `docs/api_specification.md` §3. |
+| No HTTP API exists at all | **Resolved.** 16 endpoints under `/api/v1` per Phase 0.5 (a recount in December 2026 finds 17 routes in `analysis/api/routes/`); see `docs/api_specification.md` §3. |
 | No end-to-end pipeline orchestrator exists | **Resolved.** `analysis/api/services/scan_service.py:run_scan()`; see `docs/api_specification.md` §5. Migration Guidance is intentionally excluded from the scan-time chain (LOCKED DECISION 3) and remains computed on demand. |
 | No aggregation queries exist for dashboard metrics | **Resolved.** `analysis/intelligence/persistence/queries.py:get_dashboard_summary()`; see `docs/api_specification.md` §9. |
 | No `finding_id → RuntimeComparisonResult` index exists | **Resolved for the single-finding case**, via a live per-request lookup (`analysis/api/services/runtime_service.py`), not a persisted index — acceptable at MVP scale, revisit if snapshot volume grows. See `docs/api_specification.md` §7 for the exact, documented limitation this still carries (it cannot surface `RUNTIME_ONLY_UNMAPPED`, which is inherently observation-centric, not finding-centric). |

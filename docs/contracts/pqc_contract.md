@@ -7,8 +7,10 @@
 
 This document defines the authoritative, frozen architectural data contract between:
 - **Upstream Producer**: Risk Engine (`analysis/intelligence/risk/`) emitting `RiskAssessment`, model version `ECDAT_RISK_V1`.
-- **Downstream Consumer**: PQC Decision Engine (`analysis/intelligence/pqc/`, not yet implemented) emitting `PQCRecommendation`, model version `ECDAT_PQC_V1`.
-- **Future Consumers**: Migration Intelligence, CBOM export, Executive Dashboard.
+- **Downstream Consumer**: PQC Decision Engine (`analysis/intelligence/pqc/`, implemented) emitting `PQCRecommendation`, model version `ECDAT_PQC_V1`.
+- **Further Consumers**: Migration Guidance (`analysis/intelligence/migration/`, implemented, computed on demand), SQLite persistence (`recommendations` table, implemented), and the backend API and dashboard (`analysis/api/`, `frontend/`, implemented). CBOM export is not implemented.
+
+> *Status note (9 December 2026):* when this contract was frozen, the PQC Decision Engine had not yet been implemented and Migration Intelligence and the dashboard were future consumers. All three now exist; the contract itself is unchanged.
 
 The objective of this contract is to establish an immutable, typed, serializable data boundary so the PQC Decision Engine can be developed and tested independently, without coupling its logic to Risk's internals and without Risk needing any awareness that a PQC Engine exists.
 
@@ -42,7 +44,7 @@ PQC Decision Engine (ECDAT_PQC_V1)
        ↓
 PQCRecommendation
        ↓
-Future Migration Intelligence, CBOM, Dashboard
+Migration Guidance, Persistence, API/Dashboard (implemented); CBOM (not implemented)
 ```
 
 ### Invariant Contract Boundary Rules

@@ -6,10 +6,20 @@ Confidence as informational context) against the independent
 ground_truth.json of each scenario under demo_scenarios/.
 
 This tool is intentionally separate from demo_repository/validate_demo.py
-and does not modify or replace it. It does not assume any Risk, PQC,
-Runtime, Shadow, or Drift API -- those components do not exist yet, and
-this evaluator only checks what the current, implemented pipeline
-(Discovery, Evidence, Confidence) can actually produce.
+and does not modify or replace it. It scores static discovery (and the
+evidence sources attached to each finding) only. Risk, PQC, migration
+guidance, runtime comparison and drift are implemented elsewhere in ECDAT
+but are NOT scored by this evaluator; scenarios that declare no static
+ground truth (e.g. the drift scenarios) are reported as NOT EVALUATED.
+
+After the per-scenario reports, an aggregate section reports dataset size,
+per-language TP/FP/FN with precision/recall/F1, supported languages that
+have no ground truth, source files in unsupported languages, and scenario
+directories missing ground_truth.json. The dataset is small and
+purpose-built: these figures are not a general accuracy claim.
+
+Exit code: 0 if every evaluated scenario passes, 1 otherwise (or if no
+scenarios are found). NOT EVALUATED scenarios do not cause failure.
 
 Ground truth is treated as the independent source of truth for each
 scenario. It is deliberately NOT a mirror of ECDAT's internal
@@ -68,6 +78,29 @@ REQUIRED_EVIDENCE_SOURCE_KEYS = {"SOURCE_CODE", "CONFIGURATION", "DEPENDENCY", "
 
 REQUIRED_ABSENT_KEYS = {"algorithm", "reason"}
 
+# Source-file extensions that ECDAT's scanners do NOT handle. Used only to
+# report unsupported-language files present in the evaluation dataset; it
+# does not affect discovery.
+UNSUPPORTED_SOURCE_EXTENSIONS: Dict[str, str] = {
+    ".jsx": "JavaScript (JSX)",
+    ".ts": "TypeScript",
+    ".tsx": "TypeScript (TSX)",
+    ".go": "Go",
+    ".rs": "Rust",
+    ".c": "C",
+    ".h": "C/C++ header",
+    ".cpp": "C++",
+    ".cc": "C++",
+    ".cs": "C#",
+    ".kt": "Kotlin",
+    ".scala": "Scala",
+    ".swift": "Swift",
+    ".rb": "Ruby",
+    ".php": "PHP",
+}
+
+UNKNOWN_LANGUAGE = "unknown"
+
 
 @dataclass
 class FindingCheck:
@@ -100,9 +133,32 @@ class ScenarioReport:
     confidence_info: List[str] = field(default_factory=list)
     fatal_error: Optional[str] = None
 
+    scenario_type: Optional[str] = None
+    expected_findings_count: int = 0
+    expected_absent_count: int = 0
+
     @property
     def structural_ok(self) -> bool:
         return not self.schema_errors and not self.file_errors and not self.fatal_error
+
+    @property
+    def evaluated(self) -> bool:
+        """
+        False when ground truth loaded correctly but declares no static
+        expectations at all (no expected findings and no expected-absent
+        checks), e.g. the drift scenarios. Such a scenario is reported as
+        NOT EVALUATED rather than PASS. It never causes a failing exit code,
+        exactly as before this status existed.
+        """
+        if not self.structural_ok:
+            return True  # structural failures are reported as FAIL, as before
+        return (self.expected_findings_count + self.expected_absent_count) > 0
+
+    @property
+    def status(self) -> str:
+        if not self.evaluated:
+            return "NOT EVALUATED"
+        return "PASS" if self.passed else "FAIL"
 
     @property
     def passed(self) -> bool:
@@ -272,6 +328,10 @@ def evaluate_scenario(scenario_dir: Path) -> ScenarioReport:
     if report.schema_errors:
         return report
 
+    report.scenario_type = gt.get("scenario_type")
+    report.expected_findings_count = len(gt["expected_findings"])
+    report.expected_absent_count = len(gt["expected_absent"])
+
     report.file_errors = validate_referenced_files_exist(scenario_dir, gt)
     if report.file_errors:
         return report
@@ -389,15 +449,169 @@ def print_report(report: ScenarioReport) -> None:
         for line in report.confidence_info:
             print(f"    - {line}")
 
+    if not report.evaluated:
+        print(
+            "  Metrics: not computed -- ground truth declares no expected findings "
+            f"and no expected-absent checks (scenario_type={report.scenario_type})."
+        )
+        print(f"  Scenario result: {report.status}")
+        return
+
     m = report.metrics
-    precision = f"{m['precision']:.2f}" if m["precision"] is not None else "n/a"
-    recall = f"{m['recall']:.2f}" if m["recall"] is not None else "n/a"
-    f1 = f"{m['f1']:.2f}" if m["f1"] is not None else "n/a"
     print(
         f"  Metrics: TP={m['true_positives']} FN={m['false_negatives']} "
-        f"FP={m['false_positives']} precision={precision} recall={recall} f1={f1}"
+        f"FP={m['false_positives']} precision={_fmt(m['precision'])} "
+        f"recall={_fmt(m['recall'])} f1={_fmt(m['f1'])}"
     )
-    print(f"  Scenario result: {'PASS' if report.passed else 'FAIL'}")
+    print(f"  Scenario result: {report.status}")
+
+
+def _fmt(value: Optional[float]) -> str:
+    return f"{value:.2f}" if value is not None else "n/a"
+
+
+def _prf(tp: int, fp: int, fn: int) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    """Precision, recall, F1; None where the denominator is zero."""
+    precision = tp / (tp + fp) if (tp + fp) > 0 else None
+    recall = tp / (tp + fn) if (tp + fn) > 0 else None
+    f1 = None
+    if precision is not None and recall is not None and (precision + recall) > 0:
+        f1 = 2 * precision * recall / (precision + recall)
+    return precision, recall, f1
+
+
+def supported_language_map() -> Dict[str, str]:
+    """File extension -> language name, taken from the scanners ECDAT actually registers."""
+    mapping: Dict[str, str] = {}
+    for scanner in RepositoryScanner().scanners:
+        for ext in scanner.supported_extensions:
+            mapping[ext.lower()] = scanner.language_name
+    return mapping
+
+
+def language_of(path: str, ext_map: Dict[str, str]) -> str:
+    return ext_map.get(Path(path).suffix.lower(), UNKNOWN_LANGUAGE)
+
+
+def find_dirs_missing_ground_truth() -> List[Path]:
+    """Scenario directories under demo_scenarios/ that have no ground_truth.json."""
+    if not SCENARIOS_ROOT.exists():
+        return []
+    return sorted(
+        p for p in SCENARIOS_ROOT.iterdir()
+        if p.is_dir() and not p.name.startswith((".", "_")) and not (p / "ground_truth.json").is_file()
+    )
+
+
+def find_unsupported_source_files(scenario_dirs: List[Path]) -> List[Tuple[str, str]]:
+    """(relative path, language) of source files ECDAT cannot scan, within the given scenarios."""
+    found: List[Tuple[str, str]] = []
+    for scenario_dir in scenario_dirs:
+        for p in sorted(scenario_dir.rglob("*")):
+            if p.is_file() and p.suffix.lower() in UNSUPPORTED_SOURCE_EXTENSIONS:
+                found.append((
+                    p.relative_to(SCENARIOS_ROOT).as_posix(),
+                    UNSUPPORTED_SOURCE_EXTENSIONS[p.suffix.lower()],
+                ))
+    return found
+
+
+def compute_language_metrics(
+    reports: List[ScenarioReport], ext_map: Dict[str, str]
+) -> Dict[str, Dict[str, int]]:
+    """
+    Aggregate TP/FN (from expected findings) and FP (from unexpected
+    findings) per language over evaluated, structurally valid scenarios.
+    Uses exactly the same matching results as the per-scenario metrics.
+    """
+    per_lang: Dict[str, Dict[str, int]] = {}
+
+    def bucket(lang: str) -> Dict[str, int]:
+        return per_lang.setdefault(lang, {"tp": 0, "fp": 0, "fn": 0, "expected": 0})
+
+    for report in reports:
+        if not report.structural_ok or not report.evaluated:
+            continue
+        for fc in report.finding_checks:
+            b = bucket(language_of(fc.file, ext_map))
+            b["expected"] += 1
+            if fc.matched:
+                b["tp"] += 1
+            else:
+                b["fn"] += 1
+        for f in report.unexpected_findings:
+            bucket(language_of(f.get("file", ""), ext_map))["fp"] += 1
+    return per_lang
+
+
+def print_aggregate(reports: List[ScenarioReport], scenario_dirs: List[Path]) -> None:
+    ext_map = supported_language_map()
+    supported_languages = sorted(set(ext_map.values()))
+    evaluated = [r for r in reports if r.structural_ok and r.evaluated]
+    not_evaluated = [r for r in reports if r.structural_ok and not r.evaluated]
+    invalid = [r for r in reports if not r.structural_ok]
+
+    print("\n=== Aggregate (static discovery only) ===")
+
+    print("  Dataset size:")
+    print(f"    Scenarios run: {len(reports)} "
+          f"(evaluated: {len(evaluated)}, not evaluated: {len(not_evaluated)}, "
+          f"invalid ground truth: {len(invalid)})")
+    print(f"    Expected findings: {sum(r.expected_findings_count for r in evaluated)}")
+    print(f"    Expected-absent checks: {sum(r.expected_absent_count for r in evaluated)}")
+
+    per_lang = compute_language_metrics(reports, ext_map)
+    print("  Per-language metrics:")
+    print(f"    {'Language':<12} {'Expected':>8} {'TP':>4} {'FP':>4} {'FN':>4} "
+          f"{'Precision':>9} {'Recall':>7} {'F1':>5}")
+    for lang in supported_languages + sorted(set(per_lang) - set(supported_languages)):
+        stats = per_lang.get(lang)
+        if stats is None or (stats["expected"] == 0 and stats["fp"] == 0):
+            print(f"    {lang:<12} {'-':>8} {'-':>4} {'-':>4} {'-':>4} "
+                  f"{'n/a':>9} {'n/a':>7} {'n/a':>5}   no ground truth -- not evaluated")
+            continue
+        p, r, f1 = _prf(stats["tp"], stats["fp"], stats["fn"])
+        print(f"    {lang:<12} {stats['expected']:>8} {stats['tp']:>4} {stats['fp']:>4} "
+              f"{stats['fn']:>4} {_fmt(p):>9} {_fmt(r):>7} {_fmt(f1):>5}")
+    total_tp = sum(s["tp"] for s in per_lang.values())
+    total_fp = sum(s["fp"] for s in per_lang.values())
+    total_fn = sum(s["fn"] for s in per_lang.values())
+    p, r, f1 = _prf(total_tp, total_fp, total_fn)
+    print(f"    {'All':<12} {sum(s['expected'] for s in per_lang.values()):>8} {total_tp:>4} "
+          f"{total_fp:>4} {total_fn:>4} {_fmt(p):>9} {_fmt(r):>7} {_fmt(f1):>5}")
+
+    missing_lang = [
+        lang for lang in supported_languages
+        if per_lang.get(lang, {}).get("expected", 0) == 0
+    ]
+    print("  Supported languages without ground truth: "
+          + (", ".join(missing_lang) if missing_lang else "none"))
+
+    print("  Unsupported languages (not scanned by ECDAT): "
+          + ", ".join(sorted(set(UNSUPPORTED_SOURCE_EXTENSIONS.values()))))
+    unsupported_files = find_unsupported_source_files(scenario_dirs)
+    if unsupported_files:
+        print("  Unsupported-language source files present in the dataset (ignored by discovery):")
+        for rel, lang in unsupported_files:
+            print(f"    - {rel} ({lang})")
+    else:
+        print("  Unsupported-language source files present in the dataset: none")
+
+    if not_evaluated:
+        print("  Not evaluated (no static ground truth declared):")
+        for r in not_evaluated:
+            print(f"    - {r.scenario} (scenario_type={r.scenario_type})")
+
+    missing_gt = find_dirs_missing_ground_truth()
+    if missing_gt:
+        print("  Scenario directories missing ground_truth.json (not evaluated):")
+        for d in missing_gt:
+            print(f"    - {d.name}")
+    else:
+        print("  Scenario directories missing ground_truth.json: none")
+
+    print("  Note: small, purpose-built dataset. These figures describe this dataset only and")
+    print("  are not a general accuracy claim. Confidence, risk, PQC, runtime and drift are not scored.")
 
 
 def main() -> int:
@@ -420,13 +634,17 @@ def main() -> int:
     for report in reports:
         print_report(report)
 
+    print_aggregate(reports, scenario_dirs)
+
     print("\n=== Summary ===")
     all_passed = True
     for report in reports:
-        status = "PASS" if report.passed else "FAIL"
+        # Exit-code semantics are unchanged: report.passed is the same
+        # predicate as before. A NOT EVALUATED scenario has passed == True
+        # (nothing declared, nothing violated), so it never fails the run.
         if not report.passed:
             all_passed = False
-        print(f"  {report.scenario}: {status}")
+        print(f"  {report.scenario}: {report.status}")
 
     return 0 if all_passed else 1
 

@@ -8,13 +8,307 @@ ECDAT is an evidence driven cryptographic intelligence platform designed to help
 
 The central idea behind ECDAT is:
 
-> Do not merely report that a cryptographic algorithm was found. Determine how strongly the available evidence supports that finding, explain why, identify uncertainty, and eventually connect the finding to risk and migration decisions.
+> Do not merely report that a cryptographic algorithm was found. Determine how strongly the available evidence supports that finding, explain why, identify uncertainty, and connect the finding to risk and migration decisions.
 
-ECDAT is being developed as a modular system so that each intelligence layer can evolve independently while sharing stable contracts.
+> **About this README.** This document was revised on 9 December 2026 against commit `34601e6` so that it describes what is actually implemented. Earlier revisions described the Risk Engine, PQC Engine, runtime observation, drift detection, backend API and dashboard as *planned*; all of these now exist. Earlier status text and pre-implementation design proposals are preserved, clearly labelled, in [Appendix A](#appendix-a--historical-development-status) and [Appendix B](#appendix-b--historical-design-proposals-pre-implementation).
+
+## Contents
+
+- **Part I — Current state:** implementation status, architecture, technology, how to run, testing, evaluation, known limitations.
+- **Part II — Design reference:** design philosophy, discovery, evidence and Dempster-Shafer confidence model, demo repository, engineering rules.
+- **Part III — Downstream intelligence layers:** risk, PQC, migration guidance, runtime observation, drift, persistence, API, frontend.
+- **Part IV — Roadmap:** capabilities that are not implemented.
+- **Appendices:** historical development status and historical design proposals.
+
+For a step-by-step walkthrough of the demo, see [`docs/demo_guide.md`](docs/demo_guide.md).
 
 ---
 
-# 1. Project Vision
+# Part I — Current State
+
+## 1. Implementation Status
+
+Status legend: **Implemented** = code exists and is exercised by automated tests. **Partial** = implemented with a material limitation noted. **Not implemented** = no code exists.
+
+| Capability | Status | Location | Notes |
+| :--- | :--- | :--- | :--- |
+| Repository discovery (recursive walk, language dispatch) | Implemented | `analysis/discovery/repository_scanner.py` | Skips hidden, build and virtual-environment directories. |
+| Python static analysis | Implemented | `analysis/discovery/scanners/python_scanner.py` | Python AST; heuristic, not full semantic/data-flow analysis. |
+| Java static analysis | Partial | `analysis/discovery/scanners/java_scanner.py` | Regular expressions, not a parser. |
+| JavaScript static analysis | Partial | `analysis/discovery/scanners/javascript_scanner.py` | Regular expressions; `.js` only (no `.jsx`, `.ts`, `.tsx`). |
+| Finding normalization and deterministic IDs | Implemented | `analysis/normalization/`, `analysis/discovery/repository_scanner.py` | IDs exclude line numbers; repeated identical operations in one file get occurrence-indexed IDs (renumbering caveat in [Known Limitations](#8-known-limitations)). |
+| Evidence collection (source code, configuration, Python dependency manifest) | Implemented | `analysis/intelligence/evidence/` | Configuration: `.conf`, `.ini`, `.cfg`. Dependency: Python requirements files. |
+| Dempster-Shafer confidence fusion | Implemented | `analysis/intelligence/confidence/` | Built-in collectors produce supporting evidence only. |
+| Risk Engine (`ECDAT_RISK_V1`) | Implemented | `analysis/intelligence/risk/` | Deterministic; severity × contextual priority matrix with Mosca-based quantum urgency. |
+| PQC Decision Engine (`ECDAT_PQC_V1`) | Implemented | `analysis/intelligence/pqc/` | Operation-driven mapping (e.g. RSA SIGN → ML-DSA; AES-256 → no PQC migration). |
+| Migration guidance (`ECDAT_MIGRATION_V1`) | Implemented | `analysis/intelligence/migration/` | Computed on demand; not persisted (by design). |
+| Runtime TLS metadata observation | Implemented | `analysis/intelligence/runtime/observers/` | Handshake metadata only; no interception, no payload access. Triggered from the CLI only. |
+| Static vs runtime comparison | Implemented | `analysis/intelligence/runtime/comparison/` | Exposed per finding via the API. |
+| Drift detection | Implemented | `analysis/intelligence/runtime/drift/` | Between the two most recent persisted snapshots (API) or two JSON snapshot files (CLI). |
+| SQLite persistence | Implemented | `analysis/intelligence/persistence/` | Findings, evidence, risk/PQC history, runtime snapshots. |
+| FastAPI backend | Implemented | `analysis/api/` | 17 routes under `/api/v1`; no authentication. |
+| React dashboard | Partial | `frontend/` | Dashboard, Inventory, Findings, Finding Detail, Runtime, Drift, PQC, Migration. Graph, CBOM and Settings are placeholders. |
+| Docker Compose stack | Implemented | `docker-compose.yml`, `runtime_lab/` | Backend, frontend, two TLS lab services. See [`DOCKER.md`](DOCKER.md). |
+| Runtime/certificate evidence in the confidence pipeline | Not implemented | — | `RUNTIME`/`CERTIFICATE` reliabilities are configured but no collector produces them. |
+| Contradictory (negative) evidence from collectors | Not implemented | — | Exercised only at the `MassFunction` unit-test level. |
+| Cryptographic knowledge graph | Not implemented | — | Frontend route is a placeholder. |
+| CBOM generation | Not implemented | — | Frontend route is a placeholder. |
+
+## 2. Architecture and Data Flow
+
+### 2.1 Scan path (`POST /api/v1/scans`)
+
+`analysis/api/services/scan_service.py:run_scan()` composes the existing engines in sequence:
+
+```text
+repository_path
+    ↓
+RepositoryScanner            (.py → AST, .java/.js → regex)
+    ↓  List[CryptoFinding]
+EvidencePipeline             (SOURCE_CODE, CONFIGURATION, DEPENDENCY collectors, deduplicated)
+    ↓  Dict[finding_id, EvidenceResult]
+ConfidencePipeline           (Dempster-Shafer, frame Θ = {H, ¬H})
+    ↓  Dict[finding_id, ConfidenceResult]
+RiskEngine                   (+ optional RiskContext supplied in the request)
+    ↓  Dict[finding_id, RiskAssessment]
+PQCEngine
+    ↓  Dict[finding_id, PQCRecommendation]
+SQLite                       (one transaction for the whole scan)
+```
+
+Persisted per finding: repository, asset, finding, evidence items, a new `RiskAssessment` row and a new `PQCRecommendation` row (both append-only, so re-scans build history). The confidence score and classification are stored inside the risk and PQC records; `ConfidenceResult` itself (explanation, belief/plausibility breakdown) is not stored as its own table.
+
+### 2.2 Read path
+
+The API reads persisted data. Two values are computed per request rather than stored:
+
+- **Migration guidance** — `GET /findings/{id}/migration` runs the migration pipeline over the stored finding, risk and PQC records.
+- **Runtime status** — `GET /findings/{id}/runtime` runs the comparison engine for that finding against the most recent stored runtime snapshot.
+
+### 2.3 Runtime path
+
+```text
+python3 -m analysis.intelligence.runtime.pipeline observe host:port [host:port ...]
+    ↓  real TLS handshake per endpoint (metadata only)
+RuntimeSnapshot → saved to SQLite (same database as the API)
+    ↓
+GET /runtime/snapshots, GET /runtime/drift, GET /findings/{id}/runtime
+```
+
+Runtime observations are **not** fed into the evidence/confidence pipeline. They are compared with static findings separately.
+
+### 2.4 Layer boundary rule
+
+**Intelligence calculates → database stores → API exposes → frontend displays.** The frontend does not compute risk, confidence or PQC decisions.
+
+## 3. Technology Stack (as implemented)
+
+| Layer | Technology |
+| :--- | :--- |
+| Language (backend/analysis) | Python 3.11+ (Docker image uses 3.11; local development verified on 3.12) |
+| Python static analysis | Python `ast` |
+| Java / JavaScript static analysis | Regular expressions |
+| API | FastAPI, Pydantic, Uvicorn |
+| Persistence | SQLite (`data/ecdat.db` by default; override with `ECDAT_DB_PATH`) |
+| Runtime observation | Python `socket` and `ssl`; optional `cryptography` for certificate parsing |
+| Frontend | React 18, React Router 6, Vite 5, Tailwind CSS 3 |
+| Frontend tests | Vitest, Testing Library, jsdom |
+| Backend tests | pytest (plus `unittest`-style test classes) |
+| Containers | Docker, Docker Compose v2; nginx for the frontend and TLS lab services |
+
+Python dependencies are listed in `requirements.txt`; frontend dependencies in `frontend/package.json`. Technologies that appeared in earlier plans (Tree-sitter, Semgrep, NetworkX, PostgreSQL, CycloneDX) are **not** used; see [Appendix B](#appendix-b--historical-design-proposals-pre-implementation).
+
+## 4. Repository Structure
+
+```text
+ecdat-mvp/
+├── analysis/
+│   ├── api/                     FastAPI app: routes/, schemas/, services/ (scan orchestration)
+│   ├── discovery/               RepositoryScanner + scanners/ (python, java, javascript)
+│   ├── normalization/           CryptoFinding model, canonicalization, finding IDs
+│   └── intelligence/
+│       ├── contracts/           Evidence/confidence, risk, PQC and runtime contracts
+│       ├── evidence/            Collectors, fusion/deduplication, EvidencePipeline
+│       ├── confidence/          Dempster-Shafer strategy, classification, explanations
+│       ├── risk/                Risk Engine (+ tests/)
+│       ├── pqc/                 PQC Decision Engine
+│       ├── migration/           Migration guidance (+ tests/)
+│       ├── runtime/             TLS observer, comparison, drift, JSON snapshot store (+ tests/)
+│       └── persistence/         SQLite schema, save/load, dashboard queries
+├── frontend/                    React + Vite dashboard (Vitest tests alongside pages)
+├── runtime_lab/                 Two local nginx TLS services (TLS 1.2/RSA, TLS 1.3/EC)
+├── demo_repository/             Primary end-to-end demo repository + ground_truth.json
+├── demo_scenarios/              Controlled scenarios with ground_truth.json (scored by validate_scenarios.py)
+├── docs/                        Specifications, contracts, demo guide
+├── tests/                       Main pytest suite
+├── validate_scenarios.py        Ground-truth evaluator for demo_scenarios/
+├── docker-compose.yml, Dockerfile, DOCKER.md
+└── requirements.txt
+```
+
+## 5. Running ECDAT
+
+The full walkthrough is in [`docs/demo_guide.md`](docs/demo_guide.md). Quick reference:
+
+**Docker (whole stack):**
+
+```bash
+./runtime_lab/certs/generate_certs.sh      # once
+docker compose up -d --build
+# Frontend: http://localhost:3000   API docs: http://localhost:8000/docs
+```
+
+**Local backend:**
+
+```bash
+python3 -m venv .venv            # or: uv venv
+source .venv/bin/activate
+pip install -r requirements.txt pytest httpx
+uvicorn analysis.api.app:app --reload --port 8000
+```
+
+**Local frontend** (requires Node.js 18+):
+
+```bash
+cd frontend
+npm install
+npm run dev                      # http://localhost:5173
+```
+
+**Submit a scan:**
+
+```bash
+curl -s -X POST http://localhost:8000/api/v1/scans \
+  -H "Content-Type: application/json" \
+  -d '{"repository_path": "demo_repository"}'
+```
+
+Relative `repository_path` values resolve against the backend's working directory (the repository root).
+
+**Command-line entry points** (JSON to stdout):
+
+```bash
+python3 -m analysis.discovery.repository_scanner <repo>          # discovery only
+python3 -m analysis.intelligence.evidence.evidence_pipeline <repo>  # discovery + evidence
+python3 -m analysis.intelligence.runtime.pipeline observe <host:port> [...]   # persists a snapshot
+python3 -m analysis.intelligence.runtime.pipeline drift <before.json> <after.json>
+python3 -m analysis.intelligence.runtime.pipeline compare <repo> <snapshot.json>
+```
+
+## 6. Testing
+
+### 6.1 Commands
+
+```bash
+pytest                                   # full Python suite (tests/ and analysis/**/tests/)
+pytest tests/test_confidence.py          # one module
+ECDAT_RUNTIME_DOCKER=1 pytest analysis/intelligence/runtime/tests/test_docker_integration.py
+                                         # opt-in; requires runtime_lab containers on 8443/8444
+cd frontend && npm test                  # Vitest suite (requires Node.js)
+```
+
+Some runtime tests start a local TLS server on `localhost`; sandboxed environments may need permission to bind local sockets.
+
+### 6.2 Latest verified results
+
+Python suite, run on 9 December 2026 at commit `34601e6` (Python 3.12.3):
+
+```text
+705 passed, 3 skipped, 2 warnings, 125 subtests passed
+```
+
+After the uncommitted working-tree changes of the same day (`tests/test_confidence_validation.py`, `MassFunction` input validation, occurrence-indexed finding IDs and `tests/test_finding_id_occurrence.py`):
+
+```text
+793 passed, 3 skipped, 2 warnings, 125 subtests passed
+```
+
+- The 3 skipped tests are the opt-in Docker runtime-lab tests.
+- The 2 warnings are third-party deprecation warnings (Starlette `TestClient`/httpx and AnyIO `BlockingPortal`).
+- Code coverage has not been measured.
+- **Frontend (Vitest) tests have not been verified** in the environment used for this revision because Node.js/npm were not installed. No frontend pass/fail result is claimed here.
+
+These figures are a point-in-time record. Re-run the suite rather than relying on them.
+
+## 7. Evaluation and Ground Truth
+
+`validate_scenarios.py` runs Discovery → Evidence (with Confidence as informational output) over each scenario in `demo_scenarios/` and compares the findings with that scenario's `ground_truth.json`.
+
+```bash
+python3 validate_scenarios.py                    # all scenarios
+python3 validate_scenarios.py shadow_crypto      # one scenario
+```
+
+After the per-scenario reports it prints an aggregate section: dataset size, per-language TP/FP/FN with precision, recall and F1, supported languages with no ground truth, unsupported-language files in the dataset, and scenario directories missing `ground_truth.json`. Scenarios that declare no static ground truth (the drift scenarios) are reported as `NOT EVALUATED`. The exit code is 0 only if every evaluated scenario passes.
+
+Result reproduced on 9 December 2026 (discovery only):
+
+| Language | TP | FP | FN | Precision | Recall | F1 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Python | 4 | 0 | 0 | 1.00 | 1.00 | 1.00 |
+| Java | 1 | 0 | 0 | 1.00 | 1.00 | 1.00 |
+| JavaScript | — | — | — | no ground truth | — | — |
+
+**These numbers are not a general accuracy claim.** The dataset is five expected findings and six expected-absent checks across small, purpose-built scenarios written by the same team that wrote the scanners. The evaluator does not score confidence, risk, PQC, runtime comparison or drift. The three drift scenarios contain no static ground truth and are not evaluated by it. `demo_repository/ground_truth.json` uses an older format and is not scored by this evaluator; `demo_repository/validate_demo.py` checks selected examples and does not run the ECDAT pipeline.
+
+## 8. Known Limitations
+
+These are known and documented deliberately; they should not be hidden in presentations.
+
+**Discovery and identity**
+1. Java and JavaScript scanners are regex-based and can miss or misread syntax variations (multi-line calls, aliases, indirection).
+2. Python AST analysis is heuristic, not complete semantic or data-flow analysis.
+3. `.jsx`, `.ts` and `.tsx` files are not scanned.
+4. Finding IDs exclude the line number. Repeated identical operations in one file (same asset, file, algorithm, operation and variant) are told apart by occurrence order: the first keeps the base ID, later ones get an occurrence-indexed ID. IDs are stable when unrelated lines are added or removed, but **renumber when an earlier occurrence of the same group is added, removed or reordered**: the next occurrence then takes over that ID, and with it the persisted risk/PQC history. Before this change, repeated occurrences shared one ID, so history recorded for such an ID up to that point mixes the call sites. Two identical calls on the *same line* are still merged by the Python scanner's per-line deduplication.
+5. Re-scanning a repository updates or inserts findings but does not remove findings whose code has since been deleted.
+
+**Evidence and confidence**
+6. Configuration and dependency collectors support a limited set of formats.
+7. Collector exceptions and unparsable source files are skipped silently, without logging or reporting.
+8. Built-in collectors produce supporting evidence only, so conflict is always zero in normal scans (e.g. the `configuration_mismatch` scenario reports no conflict).
+9. Runtime and certificate observations are not part of the evidence/confidence pipeline.
+10. Source reliability, evidence strength and classification thresholds are uncalibrated prototype parameters. A finding supported by source code alone scores 0.765 (PROBABLE); reaching CONFIRMED requires corroborating configuration evidence.
+11. `MassFunction` rejects NaN, infinite, Boolean and out-of-range masses, positive mass on the empty set, and focal elements outside {H, NOT_H}. Inputs outside this frame (e.g. multi-hypothesis frames) are therefore not supported.
+
+**Risk and PQC**
+12. Risk and PQC rules are deterministic policy tables that require broader empirical validation.
+13. Without a `risk_context` in the scan request, quantum urgency is `UNKNOWN` and assessments are marked `UNCERTAIN` (intentional: unknown is not low).
+
+**Runtime**
+14. The TLS observer disables certificate and hostname verification by default (lab use with self-signed certificates). This is not production-grade peer authentication.
+15. Runtime observation can only be triggered from the CLI; there is no API endpoint for it.
+
+**Security and deployment**
+16. The API has no authentication or authorization.
+17. `POST /api/v1/scans` will scan any directory readable by the backend process; deployments need a repository-path allow-list and access control.
+
+**Not implemented**
+18. Cryptographic knowledge graph, CBOM generation, and the Graph/CBOM/Settings frontend pages.
+
+## 9. Documentation Index
+
+| Document | Status |
+| :--- | :--- |
+| [`docs/demo_guide.md`](docs/demo_guide.md) | Current. Step-by-step demo and test commands. |
+| [`DOCKER.md`](DOCKER.md) | Current for the container stack. |
+| [`docs/api_specification.md`](docs/api_specification.md) | Current endpoint reference. |
+| [`docs/confidence_model.md`](docs/confidence_model.md), [`docs/contracts/evidence_confidence_contract.md`](docs/contracts/evidence_confidence_contract.md) | Confidence model and contract. |
+| [`docs/risk_model_specification.md`](docs/risk_model_specification.md), [`docs/risk_engine_implementation.md`](docs/risk_engine_implementation.md), [`docs/contracts/risk_contract.md`](docs/contracts/risk_contract.md) | Risk Engine specification and implementation. |
+| [`docs/pqc_decision_engine_specification.md`](docs/pqc_decision_engine_specification.md), [`docs/pqc_implementation_overview.md`](docs/pqc_implementation_overview.md), [`docs/contracts/pqc_contract.md`](docs/contracts/pqc_contract.md) | PQC Decision Engine. |
+| [`docs/migration_guidance.md`](docs/migration_guidance.md), [`docs/migration_guidance_specification.md`](docs/migration_guidance_specification.md), [`docs/contracts/migration_guidance_contract.md`](docs/contracts/migration_guidance_contract.md) | Migration guidance. |
+| [`docs/runtime_observation_implementation.md`](docs/runtime_observation_implementation.md), [`runtime_lab/README.md`](runtime_lab/README.md) | Runtime observation and TLS lab. |
+| [`docs/database_persistence_specification.md`](docs/database_persistence_specification.md) | Persistence schema. |
+| [`docs/frontend_backend_contract.md`](docs/frontend_backend_contract.md), [`docs/frontend_api_gaps.md`](docs/frontend_api_gaps.md) | Phase 0 historical analysis; see the current-status note at the top of the contract. |
+
+Some specification documents were written before their component was implemented and may still contain "planned" wording; where they disagree with the code, the code and this README are authoritative.
+
+---
+
+# Part II — Design Reference
+
+The sections below describe the design principles and the evidence/confidence model. They were reviewed against the implementation for this revision.
+
+## Project Vision
 
 Traditional cryptographic discovery tools can identify algorithms, libraries, certificates, configurations, and other cryptographic artifacts.
 
@@ -44,11 +338,11 @@ What is the post quantum migration recommendation?
 What should the organization do next?
 ```
 
-# 2. Core Design Philosophy
+## Core Design Philosophy
 
 ECDAT follows several important principles.
 
-## 2.1 Evidence before intelligence
+### Evidence before intelligence
 
 The system must first collect observable evidence.
 
@@ -78,210 +372,15 @@ PQC Decision
 Migration Intelligence
 ```
 
-Only the first three intelligence layers are currently implemented:
+All layers of this pipeline are now implemented (see [Implementation Status](#1-implementation-status)). Migration guidance is computed on demand rather than persisted.
 
-```text
-Discovery
-    ↓
-Evidence
-    ↓
-Confidence
-```
+> *Historical note:* when this section was first written, only Discovery, Evidence and Confidence existed and Risk and later layers were planned.
 
-Risk and subsequent layers are planned.
-
-# 3. Current Project Status
-
-## Implemented
-
-The following components currently exist and are tested.
-
-- ✓ Repository discovery
-- ✓ Python static cryptographic analysis
-- ✓ Java static cryptographic analysis
-- ✓ JavaScript static cryptographic analysis
-- ✓ Finding normalization
-- ✓ Deterministic finding identifiers
-- ✓ Evidence contract
-- ✓ Source code evidence collection
-- ✓ Configuration evidence collection
-- ✓ Dependency capability evidence collection
-- ✓ Evidence deduplication
-- ✓ Evidence pipeline
-- ✓ Confidence contract
-- ✓ Replaceable confidence strategy architecture
-- ✓ Dempster Shafer confidence fusion
-- ✓ Evidence strength handling
-- ✓ Source reliability handling
-- ✓ Uncertainty representation
-- ✓ Conflict measurement
-- ✓ Confidence classification
-- ✓ Deterministic confidence explanations
-- ✓ Automated test suite
-- ✓ Demo repository
-- ✓ Ground truth validation
-
-## Currently planned
-
-- ○ Risk Engine
-- ○ Cryptographic Knowledge Graph
-- ○ PQC Decision Engine
-- ○ Migration Intelligence
-- ○ Runtime Observation
-- ○ Shadow Detection
-- ○ Cryptographic Drift Detection
-- ○ CBOM generation
-- ○ React dashboard
-- ○ Executive posture view
-- ○ Migration planner
-
-These planned components should not be treated as implemented functionality.
-
-# 4. Current Architecture
-
-The current architecture is intentionally modular.
-
-```text
-                         ECDAT
-                           │
-                           ▼
-                    Repository Input
-                           │
-                           ▼
-                   Discovery Engine
-                           │
-                           ▼
-                     CryptoFinding
-                           │
-                           ▼
-                    Evidence Layer
-                           │
-                           ▼
-                    EvidenceResult
-                           │
-                           ▼
-                  Confidence Engine
-                           │
-                           ▼
-                  ConfidenceResult
-                           │
-                           ▼
-                      Risk Engine
-                           │
-                           ▼
-                    PQC Decision
-                           │
-                           ▼
-                 Migration Intelligence
-                           │
-                           ▼
-                  Dashboard / Reports
-```
-
-The Risk Engine and everything after it are future layers.
-
-# 5. Repository Structure
-
-The current repository is organized as follows:
-
-```text
-ecdat/
-│
-├── analysis/
-│   │
-│   ├── normalization/
-│   │   ├── __init__.py
-│   │   ├── findings.py
-│   │   └── id_generator.py
-│   │
-│   ├── discovery/
-│   │   ├── __init__.py
-│   │   ├── repository_scanner.py
-│   │   │
-│   │   └── scanners/
-│   │       ├── __init__.py
-│   │       ├── base.py
-│   │       ├── python_scanner.py
-│   │       ├── javascript_scanner.py
-│   │       └── java_scanner.py
-│   │
-│   └── intelligence/
-│       │
-│       ├── __init__.py
-│       │
-│       ├── contracts/
-│       │   ├── __init__.py
-│       │   └── evidence_contract.py
-│       │
-│       ├── evidence/
-│       │   ├── __init__.py
-│       │   ├── evidence_pipeline.py
-│       │   ├── fusion.py
-│       │   │
-│       │   └── collectors/
-│       │       ├── __init__.py
-│       │       ├── base.py
-│       │       ├── source_code_collector.py
-│       │       ├── configuration_collector.py
-│       │       └── dependency_collector.py
-│       │
-│       └── confidence/
-│           ├── __init__.py
-│           ├── base.py
-│           ├── models.py
-│           ├── configuration.py
-│           ├── classification.py
-│           ├── explanation.py
-│           ├── pipeline.py
-│           │
-│           └── strategies/
-│               ├── __init__.py
-│               └── dempster_shafer.py
-│
-├── backend/
-│
-├── data/
-│
-├── demo_repository/
-│   ├── auth/
-│   │   └── auth.py
-│   ├── payments/
-│   │   └── payments.py
-│   ├── legacy/
-│   │   └── legacy.py
-│   ├── config/
-│   │   └── security.conf
-│   ├── ground_truth.json
-│   ├── requirements.txt
-│   └── validate_demo.py
-│
-├── docs/
-│   ├── contracts/
-│   │   └── evidence_confidence_contract.md
-│   └── confidence_model.md
-│
-├── frontend/
-│
-├── runtime/
-│
-├── tests/
-│   ├── test_contracts.py
-│   ├── test_discovery.py
-│   ├── test_evidence.py
-│   └── test_confidence.py
-│
-├── .gitignore
-│
-└── README.md
-```
-
-Some directories are currently placeholders for future components.
-
-# 6. Important Module Boundaries
+## Important Module Boundaries
 
 The project is deliberately divided into layers.
 
-## Discovery
+### Discovery
 
 Responsible for:
 - Finding cryptographic patterns in source code
@@ -301,7 +400,7 @@ Discovery should not:
 - Generate CBOM
 - Modify the dashboard
 
-# 7. Discovery Engine
+## Discovery Engine
 
 Location:
 
@@ -317,6 +416,8 @@ Current supported languages:
 - Java
 
 Python currently uses Python AST based analysis.
+
+Java and JavaScript currently use regular-expression based detection, and only `.js` files are scanned for JavaScript (not `.jsx`, `.ts` or `.tsx`).
 
 This provides structured analysis of Python source code rather than relying purely on raw text matching.
 
@@ -345,7 +446,7 @@ It does not claim:
 
 That distinction becomes important for the Evidence and Runtime layers.
 
-# 8. Finding Normalization
+## Finding Normalization
 
 Location:
 
@@ -370,7 +471,9 @@ Finding identifiers are deterministic and are deliberately not dependent on line
 
 This means that small source changes do not unnecessarily create a completely different identity for the same logical cryptographic finding.
 
-# 9. Evidence Layer
+> **Repeated occurrences:** two identical operations in the same file (for example two `hashlib.md5()` calls) would share an identifier, so `RepositoryScanner` assigns occurrence indices after sorting findings by file and line. The first occurrence keeps the base identifier; later occurrences get a distinct identifier from the same generator with an `#occurrence=<n>` qualifier. Removing or inserting an *earlier* occurrence renumbers the later ones; see [Known Limitations](#8-known-limitations).
+
+## Evidence Layer
 
 Location:
 
@@ -391,9 +494,9 @@ Current evidence sources are:
 
 Only the first three are currently implemented.
 
-# 10. Evidence Source Meaning
+## Evidence Source Meaning
 
-## SOURCE_CODE
+### SOURCE_CODE
 
 Source code evidence represents direct static observation of cryptographic operations.
 
@@ -403,7 +506,7 @@ Example:
 Current prototype strength:
 - `STRONG`
 
-## CONFIGURATION
+### CONFIGURATION
 
 Configuration evidence represents an actual configuration observation that corresponds to the finding.
 
@@ -417,7 +520,7 @@ Configuration evidence must represent something actually observed.
 
 Missing configuration must never be interpreted as proof that cryptography is not being used.
 
-## DEPENDENCY
+### DEPENDENCY
 
 Dependency evidence represents library capability.
 
@@ -438,7 +541,7 @@ Dependency evidence is therefore currently treated as:
 with prototype strength:
 - `WEAK`
 
-# 11. Evidence Contract
+## Evidence Contract
 
 Location:
 
@@ -463,7 +566,7 @@ It also defines the allowed evidence sources and confidence classifications.
 
 The contract exists so that one module can evolve internally without forcing downstream modules to understand its implementation details.
 
-# 12. EvidenceResult
+## EvidenceResult
 
 Conceptually:
 
@@ -495,7 +598,7 @@ The Evidence Layer does not decide whether the finding is confirmed.
 
 It only collects and organizes evidence.
 
-# 13. Evidence Fusion
+## Evidence Fusion
 
 Location:
 
@@ -515,7 +618,7 @@ The current deduplication identity considers:
 
 This keeps the `EvidenceResult` clean and deterministic.
 
-# 14. Confidence Engine
+## Confidence Engine
 
 Location:
 
@@ -537,13 +640,13 @@ The Confidence Engine says:
 
 > Given those observations, here is how strongly they support the finding.
 
-# 15. Confidence Is Not Risk
+## Confidence Is Not Risk
 
 These concepts must remain separate.
 
 For example:
 
-### MD5
+#### MD5
 
 could have:
 - Confidence: very high
@@ -553,7 +656,7 @@ because the system may have strong evidence that MD5 is genuinely used and MD5 m
 
 Similarly:
 
-### AES 256
+#### AES 256
 
 could have:
 - Confidence: very high
@@ -567,7 +670,7 @@ Confidence describes the strength of evidence.
 
 Risk describes the security consequence.
 
-# 16. Confidence Is Not Probability
+## Confidence Is Not Probability
 
 The current Confidence Engine uses an evidence based score.
 
@@ -586,7 +689,7 @@ under the configured evidence model.
 
 The distinction is important because Dempster Shafer theory explicitly represents unresolved uncertainty.
 
-# 17. Dempster Shafer Strategy
+## Dempster Shafer Strategy
 
 Location:
 
@@ -606,7 +709,7 @@ The reason for selecting it is that ECDAT needs to handle:
 
 The implementation is deliberately isolated behind a strategy interface so that another method can be evaluated later.
 
-# 18. Confidence Strategy Architecture
+## Confidence Strategy Architecture
 
 The architecture is:
 
@@ -630,7 +733,7 @@ to be introduced without rewriting the pipeline.
 
 This follows the principle that the confidence mathematics should be replaceable.
 
-# 19. Hypothesis Model
+## Hypothesis Model
 
 For each finding, the current model considers:
 
@@ -666,7 +769,7 @@ For example, if a configuration does not mention RSA, that does not prove RSA is
 
 The missing information remains uncertainty.
 
-# 20. Evidence Strength
+## Evidence Strength
 
 The current prototype uses these strength weights:
 
@@ -682,7 +785,7 @@ They are not universal constants.
 
 They should eventually be evaluated against labelled benchmark data.
 
-# 21. Source Reliability
+## Source Reliability
 
 The current prototype uses:
 
@@ -700,7 +803,7 @@ They should not be presented as scientifically validated values.
 
 Future benchmark data should be used to calibrate them.
 
-# 22. Intra Source Aggregation
+## Intra Source Aggregation
 
 Multiple observations from the same source category should not automatically be treated as independent evidence.
 
@@ -721,7 +824,7 @@ The strongest observation represents the source category before reliability disc
 
 This reduces artificial confidence inflation from repeated observations within the same evidence source.
 
-# 23. Reliability Discounting
+## Reliability Discounting
 
 The current implementation uses Shafer reliability discounting.
 
@@ -753,7 +856,7 @@ Not applicable
 
 without actual contradictory evidence.
 
-# 24. Dempster Combination
+## Dempster Combination
 
 Different evidence source categories are combined using classical Dempster combination.
 
@@ -775,7 +878,7 @@ from:
 
 Strong contradiction
 
-# 25. Belief, Plausibility and Uncertainty
+## Belief, Plausibility and Uncertainty
 
 The current implementation calculates:
 
@@ -801,7 +904,7 @@ $$ \text{Belief} \le \text{Plausibility} $$
 
 always holds.
 
-# 26. Confidence Score
+## Confidence Score
 
 For the MVP:
 
@@ -813,7 +916,7 @@ Belief represents evidence directly committed to the hypothesis.
 
 Plausibility includes unresolved uncertainty and could therefore make a poorly supported finding appear more confident than the evidence warrants.
 
-# 27. Confidence Classification
+## Confidence Classification
 
 The current prototype maps scores to:
 
@@ -828,7 +931,7 @@ These are prototype thresholds.
 
 They are subject to future empirical calibration.
 
-# 28. Conflict Handling
+## Conflict Handling
 
 The current high conflict threshold is:
 
@@ -847,7 +950,7 @@ It is not a mathematical requirement of Dempster Shafer theory.
 
 The purpose is to avoid overstating confidence when the evidence strongly contradicts itself.
 
-# 29. Example Confidence Calculation
+## Example Confidence Calculation
 
 Consider:
 
@@ -880,7 +983,7 @@ The finding therefore reaches the current CONFIRMED threshold.
 
 It should not be interpreted as an 88.15 percent probability.
 
-# 30. Demo Repository
+## Demo Repository
 
 The controlled demonstration repository is:
 
@@ -911,12 +1014,12 @@ demo_repository/
 
 The demo repository provides known cryptographic cases that allow the system to be tested against known ground truth.
 
-# 31. Current Demo Cases
+## Current Demo Cases
 
 The current demonstration contains five main cases.
 
-## Case A
-### RSA 2048
+### Case A
+#### RSA 2048
 
 Used for authentication signing.
 
@@ -925,8 +1028,8 @@ Expected:
 - High cryptographic concern
 - PQC direction: ML DSA
 
-## Case B
-### AES 256
+### Case B
+#### AES 256
 
 Used for payment related encryption.
 
@@ -936,8 +1039,8 @@ Expected:
 
 AES 256 is not automatically replaced with ML KEM.
 
-## Case C
-### SHA1
+### Case C
+#### SHA1
 
 Used as a legacy hashing example.
 
@@ -946,8 +1049,8 @@ Expected:
 - High cryptographic concern
 - Migration toward stronger hashing
 
-## Case D
-### MD5
+### Case D
+#### MD5
 
 Used as a legacy hashing example.
 
@@ -956,8 +1059,8 @@ Expected:
 - High cryptographic concern
 - Migration toward stronger hashing
 
-## Case E
-### TripleDES
+### Case E
+#### TripleDES
 
 Located in a legacy function.
 
@@ -965,7 +1068,7 @@ The important demonstration concept is that static discovery can identify crypto
 
 The system must therefore not claim that static discovery proves runtime execution.
 
-# 32. Ground Truth
+## Ground Truth
 
 The demo repository contains:
 
@@ -995,130 +1098,9 @@ Confidence output
 
 This is especially important for evaluating whether confidence scores are meaningful.
 
-# 33. Testing
+> **Current evaluation scope:** `demo_repository/ground_truth.json` predates the scenario ground-truth format and is not scored automatically. Scored evaluation uses `demo_scenarios/*/ground_truth.json` via `validate_scenarios.py`; see [Evaluation and Ground Truth](#7-evaluation-and-ground-truth). `demo_repository/validate_demo.py` checks selected examples and cryptographic behaviour; it does not run the ECDAT pipeline.
 
-The project currently has four major test groups.
-
-- `tests/test_discovery.py`
-- `tests/test_evidence.py`
-- `tests/test_contracts.py`
-- `tests/test_confidence.py`
-
-Current total:
-
-74 tests
-
-The latest complete test run produced:
-
-```text
-74 passed in 0.21s
-```
-
-# 34. Test Breakdown
-
-Current test distribution:
-
-| Test Group | Count |
-| :--- | :--- |
-| Confidence tests | 36 |
-| Contract tests | 10 |
-| Discovery tests | 15 |
-| Evidence tests | 13 |
-| Total | 74 |
-
-The full test suite should always be run before committing changes.
-
-# 35. Python Environment Setup
-
-The project currently uses Python.
-
-Check Python:
-
-```bash
-python3 --version
-```
-
-The development environment uses uv.
-
-Check uv:
-
-```bash
-uv --version
-```
-
-# 36. Create the Development Environment
-
-From the project root:
-
-```bash
-uv venv
-```
-
-Activate it:
-
-```bash
-source .venv/bin/activate
-```
-
-The terminal should then show the active environment.
-
-Install pytest:
-
-```bash
-uv pip install pytest
-```
-
-Verify:
-
-```bash
-pytest --version
-```
-
-Run all tests:
-
-```bash
-pytest
-```
-
-# 37. Running Tests
-
-From the project root:
-
-```bash
-pytest
-```
-
-Expected current result:
-
-```text
-74 passed
-```
-
-To run only Confidence tests:
-
-```bash
-pytest tests/test_confidence.py
-```
-
-To run only Evidence tests:
-
-```bash
-pytest tests/test_evidence.py
-```
-
-To run only Discovery tests:
-
-```bash
-pytest tests/test_discovery.py
-```
-
-To run only Contract tests:
-
-```bash
-pytest tests/test_contracts.py
-```
-
-# 38. Test Development Rule
+## Test Development Rule
 
 Whenever a new behavior is introduced:
 
@@ -1133,7 +1115,7 @@ Do not rely only on manually checking that the application appears to work.
 
 Automated tests are part of the implementation.
 
-# 43. Shared Contract Rule
+## Shared Contract Rule
 
 The shared contract is particularly important.
 
@@ -1160,7 +1142,7 @@ Before changing the contract:
 
 Do not casually modify the contract to make a local implementation easier.
 
-# 44. Evidence Layer Rules
+## Evidence Layer Rules
 
 The Evidence Layer should follow these rules.
 
@@ -1171,7 +1153,7 @@ The Evidence Layer should follow these rules.
 - Static source evidence must not be presented as runtime execution proof.
 - Evidence collection must remain separate from confidence calculation.
 
-# 45. Confidence Layer Rules
+## Confidence Layer Rules
 
 The Confidence Layer should follow these rules.
 
@@ -1183,7 +1165,7 @@ The Confidence Layer should follow these rules.
 - Confidence must remain replaceable through the strategy interface.
 - Confidence score must not be described as calibrated probability.
 
-# 46. Current Confidence Limitations
+## Current Confidence Limitations
 
 The current Confidence Engine is an MVP.
 
@@ -1200,13 +1182,13 @@ These limitations are known and should not be hidden.
 
 They provide future research and improvement opportunities.
 
-# 47. Future Machine Learning Integration
+## Future Machine Learning Integration
 
 The architecture is intentionally designed so that machine learning can be introduced later.
 
 There are two main integration paths.
 
-## ML as an evidence producer
+### ML as an evidence producer
 
 A machine learning model could identify patterns and produce structured evidence.
 
@@ -1224,7 +1206,7 @@ Confidence Engine
 
 The ML model becomes another source of evidence.
 
-## ML as a confidence strategy
+### ML as a confidence strategy
 
 A machine learning model could also implement the confidence strategy interface.
 
@@ -1240,7 +1222,7 @@ MachineLearningStrategy
 
 The rest of ECDAT would not need to know the internal implementation of the model.
 
-# 48. Future Confidence Evaluation
+## Future Confidence Evaluation
 
 Once suitable labelled datasets are available, multiple approaches should be compared using the same evidence and ground truth.
 
@@ -1272,7 +1254,367 @@ The MVP does not need to prove that Dempster Shafer is universally superior.
 
 The MVP needs a sound, replaceable, testable strategy.
 
-# 49. Planned Risk Engine
+## Local First Architecture
+
+ECDAT is intended to follow a local first model.
+
+The long term architecture is:
+
+```text
+User Machine
+    │
+    ├── React Dashboard
+    │
+    ├── FastAPI Local Server
+    │
+    ├── Analysis Engine
+    │
+    ├── Evidence Engine
+    │
+    ├── Confidence Engine
+    │
+    ├── Risk Engine
+    │
+    ├── PQC Engine
+    │
+    └── Local Database
+```
+
+The important security principle is:
+
+> ECDAT comes to the data, not the data to ECDAT.
+
+Enterprise source code should not need to be uploaded to an external service simply to perform cryptographic analysis.
+
+Local first is a design choice and security advantage.
+
+It should not be described as an entirely new concept by itself.
+
+## Code Quality Principles
+
+The project should follow:
+- Single responsibility
+- Clear interfaces
+- Small modules
+- Deterministic behavior
+- Explicit contracts
+- Testable components
+- Replaceable strategies
+- Minimal coupling
+- Clear ownership boundaries
+
+Avoid:
+- Large monolithic files
+- Hidden global state
+- Hardcoded business decisions inside scanners
+- Confidence calculations inside discovery
+- Risk calculations inside confidence
+- PQC decisions inside risk
+- Direct UI dependencies inside analysis code
+
+## What Each Layer Should Answer
+
+A useful mental model for the team is:
+
+#### Discovery
+"What cryptography did we find?"
+
+#### Evidence
+"What observations support this finding?"
+
+#### Confidence
+"How strongly do those observations support it?"
+
+#### Risk
+"How dangerous or urgent is it?"
+
+#### PQC
+"What migration direction is appropriate?"
+
+#### Runtime
+"What cryptography is actually being observed?"
+
+#### Drift
+"What changed?"
+
+#### Graph
+"How are all these entities related?"
+
+#### Dashboard
+"How do we communicate the intelligence?"
+
+## MVP Strategy
+
+The goal is not to build every feature of a commercial cryptographic management platform.
+
+The goal is to build one technically convincing end to end workflow.
+
+The recommended MVP demonstration is:
+
+```text
+Repository
+    ↓
+Cryptographic discovery
+    ↓
+Evidence collection
+    ↓
+Evidence inspection
+    ↓
+Confidence calculation
+    ↓
+Risk prioritization
+    ↓
+PQC recommendation
+    ↓
+Clear dashboard explanation
+```
+
+A smaller workflow that works reliably is more valuable than many incomplete features.
+
+## Important Non Goals
+
+The project should not attempt to become everything at once.
+
+Current non goals include:
+- Full enterprise scanning of every programming language
+- Complete arbitrary binary analysis
+- Production runtime instrumentation for every infrastructure platform
+- Custom cryptographic implementation
+- Custom PQC implementation
+- Proprietary machine learning model for the MVP
+- Replacing every commercial cryptographic management platform
+- Opaque AI generated confidence scores
+
+## Research Positioning
+
+ECDAT should be positioned carefully.
+
+Individual capabilities such as:
+- Cryptographic discovery
+- CBOM
+- Runtime monitoring
+- Cryptographic graphs
+- PQC migration
+- Drift detection
+- AI assisted analysis
+
+may already exist in research or commercial systems.
+
+The project's technical contribution is therefore not:
+
+> We invented cryptographic discovery.
+
+Instead, the stronger positioning is:
+
+> ECDAT integrates heterogeneous cryptographic evidence into an auditable intelligence workflow where findings carry provenance, confidence, uncertainty, conflict information, risk context, and migration guidance.
+
+Novelty claims should always be made carefully and supported by research.
+
+## Important Terminology
+
+#### Finding
+
+A normalized cryptographic observation produced by Discovery.
+
+#### Evidence
+
+An observable fact supporting or contextualizing a finding.
+
+#### Evidence Source
+
+The origin of evidence.
+
+Examples:
+- `SOURCE_CODE`
+- `CONFIGURATION`
+- `DEPENDENCY`
+- `CERTIFICATE`
+- `RUNTIME`
+
+#### Confidence
+
+The strength of evidential support for a finding.
+
+#### Risk
+
+The potential security consequence or urgency associated with a finding.
+
+#### Uncertainty
+
+Evidence that has not been committed to either the hypothesis or its negation.
+
+#### Conflict
+
+Evidence that supports contradictory propositions.
+
+#### Shadow Finding
+
+A finding observed by one evidence source but absent from the expected inventory.
+
+#### Drift
+
+A meaningful change in cryptographic state between observations or snapshots.
+
+#### CBOM
+
+Cryptography Bill of Materials.
+
+#### PQC
+
+Post Quantum Cryptography.
+
+## Current Important Design Decisions
+
+The following decisions have intentionally been made.
+
+- Discovery is separate from Evidence.
+- Evidence is separate from Confidence.
+- Confidence is separate from Risk.
+- Confidence uses a replaceable strategy interface.
+- Dempster Shafer is the MVP confidence strategy.
+- Confidence is evidence based rather than probability based.
+- Missing evidence represents uncertainty.
+- Dependency evidence represents capability rather than proof of usage.
+- Multiple observations from the same source are not treated as independent by default.
+- Conflict is explicitly measured.
+- High conflict causes conservative classification demotion.
+- Prototype parameters are documented as calibration parameters.
+- Machine learning is not hardwired into the Confidence Engine.
+
+These decisions should not be changed casually.
+
+## Current Test Requirement
+
+Before creating a pull request or committing significant work, run the full suite:
+
+```bash
+pytest
+```
+
+All tests should pass. See [Testing](#6-testing) for the most recent verified result; if the test count changes because tests were intentionally added or removed, record the reason.
+
+If an existing test fails:
+- Do not simply delete the test.
+- Do not weaken the assertion without understanding why.
+- Do not ignore the failure.
+- Investigate the implementation or the test assumption.
+
+---
+
+# Part III — Downstream Intelligence Layers
+
+These layers were listed as "planned" in earlier revisions of this README and are now implemented. The authoritative specifications are in `docs/`; this part gives a brief, verified summary.
+
+## Risk Engine (`ECDAT_RISK_V1`)
+
+Location: `analysis/intelligence/risk/`. Specification: `docs/risk_model_specification.md`.
+
+Inputs: `CryptoFinding`, `ConfidenceResult`, and an optional `RiskContext` (protection lifetime, migration time, quantum planning horizon, business criticality, data sensitivity, external exposure).
+
+Stages:
+1. **Intrinsic cryptographic severity** from a policy registry (e.g. MD5 → CRITICAL, RSA → HIGH, AES-256 → LOW).
+2. **Quantum urgency** from the Mosca relation, expressed as the quantum exposure ratio QER = (X + Y) / Z. If any of X, Y or Z is missing, urgency is `UNKNOWN`.
+3. **Contextual priority** from normalized contextual factors.
+4. **Overall risk** from a 4×4 severity × contextual-priority matrix with a severity floor, so context cannot lower a severe finding below its intrinsic severity.
+5. **Assessment state:** `ASSESSED` when all inputs are known; `UNCERTAIN` when any are missing (unknown is never treated as low).
+6. A deterministic multi-part explanation.
+
+The weighted-sum model shown in [Appendix B](#appendix-b--historical-design-proposals-pre-implementation) was an early proposal and is not what was implemented.
+
+## PQC Decision Engine (`ECDAT_PQC_V1`)
+
+Location: `analysis/intelligence/pqc/`. Specification: `docs/pqc_decision_engine_specification.md`.
+
+The engine maps algorithm and operation (not algorithm alone) to a recommendation:
+
+| Example finding | Quantum status | Recommended action | Candidate |
+| :--- | :--- | :--- | :--- |
+| RSA-2048 SIGN | `QUANTUM_VULNERABLE` | `MIGRATE_TO_SIGNATURE_PQC` | ML-DSA (alternate SLH-DSA) |
+| AES-256 ENCRYPT | `NOT_QUANTUM_VULNERABLE` | `NO_PQC_MIGRATION_REQUIRED` | — |
+| MD5 / SHA1 HASH, TripleDES ENCRYPT | `CLASSICAL_WEAKNESS_ONLY` | `NOT_APPLICABLE_CLASSICAL_WEAKNESS_ONLY` | — |
+
+Unknown or ambiguous inputs produce explicit unknown or manual-review states rather than a guessed recommendation.
+
+## Migration Guidance (`ECDAT_MIGRATION_V1`)
+
+Location: `analysis/intelligence/migration/`. Generated on demand by `GET /api/v1/findings/{id}/migration` from the persisted finding, latest risk assessment and latest PQC recommendation. It is intentionally not persisted.
+
+## Runtime Observation, Comparison and Drift (`ECDAT_RUNTIME_V1`)
+
+Location: `analysis/intelligence/runtime/`. Details: `docs/runtime_observation_implementation.md`.
+
+- **Observation:** `StdlibSSLTLSObserver` performs one real TLS handshake per endpoint and records TLS version, cipher suite and certificate metadata (subject, issuer, fingerprint, validity, key type and size, signature algorithm). It never reads application data and is not an interception proxy. Certificate verification is disabled by default for the self-signed lab services.
+- **Comparison:** the `ComparisonEngine` classifies each static finding as `CORROBORATED`, `STATIC_ONLY_UNVERIFIED` (a shadow-crypto *candidate*, not a confirmed negative), `NO_RUNTIME_COVERAGE` or `OUT_OF_RUNTIME_SCOPE`. Repository-wide comparison (CLI `compare`) can also report `RUNTIME_ONLY_UNMAPPED` observations.
+- **Drift:** the `DriftEngine` diffs two snapshots and reports `ENDPOINT_APPEARED`/`DISAPPEARED`, `TLS_VERSION_CHANGED`, `CIPHER_SUITE_CHANGED`, `ALGORITHM_CHANGED`, `KEY_TYPE_CHANGED` and `CERTIFICATE_CHANGED` events.
+
+## Persistence
+
+Location: `analysis/intelligence/persistence/`. Schema: `docs/database_persistence_specification.md`.
+
+SQLite tables hold repositories, assets, findings, evidence, risk assessments (append-only history), PQC recommendations (append-only history) and runtime snapshots/observations. Repository and asset IDs are derived from the repository's absolute path, so scanning the same repository from the host and from a container creates two repository rows (see `DOCKER.md`).
+
+## Backend API
+
+Location: `analysis/api/`. Reference: `docs/api_specification.md`. Interactive docs at `http://localhost:8000/docs`.
+
+| Area | Endpoints (prefix `/api/v1`) |
+| :--- | :--- |
+| Repositories | `GET /repositories`, `GET /repositories/{id}`, `POST /repositories` |
+| Scans | `POST /scans` |
+| Findings | `GET /findings` (filters, pagination), `GET /findings/{id}`, `/evidence`, `/risk`, `/risk/history`, `/pqc`, `/pqc/history`, `/migration`, `/runtime` |
+| Dashboard | `GET /dashboard/summary` |
+| Runtime | `GET /runtime/snapshots`, `GET /runtime/snapshots/{id}`, `GET /runtime/drift` |
+
+CORS origins are configured by `ECDAT_CORS_ORIGINS` (default: local Vite and port-3000 origins). The database path is configured by `ECDAT_DB_PATH`.
+
+## Frontend
+
+Location: `frontend/` (entry point `frontend/src/App.jsx`). Implemented pages: Dashboard, Inventory, Findings list, Finding detail (discovery, evidence, confidence, uncertainty, risk, PQC, migration and runtime sections), Runtime, Drift, PQC and Migration. Graph, CBOM and Settings routes render a placeholder page. The API base URL is set by `VITE_API_BASE_URL` (default `http://localhost:8000`).
+
+---
+
+# Part IV — Roadmap (Not Implemented)
+
+The following items do not exist in the codebase. They are listed so they are not mistaken for implemented functionality.
+
+- Cryptographic knowledge graph.
+- CBOM (Cryptography Bill of Materials) generation, e.g. CycloneDX.
+- Graph, CBOM and Settings frontend pages.
+- Runtime and certificate evidence collectors feeding the confidence pipeline.
+- Collector-produced contradictory evidence (and therefore real conflict in normal scans).
+- JSX/TypeScript scanning; parser-based Java and JavaScript analysis.
+- Scope-aware finding identifiers (e.g. by enclosing function) to reduce occurrence renumbering, and removal of stale findings on re-scan.
+- API-triggered runtime observation, authentication, and repository-path authorization.
+- Empirical calibration of confidence, risk and PQC parameters against a labelled dataset.
+
+---
+
+# Appendix A — Historical Development Status
+
+> **Historical record — not current.** This appendix preserves the status text from the README revision that covered the Discovery, Evidence and Confidence phases only. It is kept for traceability. The current status is in [Implementation Status](#1-implementation-status).
+
+At that stage the README reported:
+
+- Implemented: repository discovery; Python, Java and JavaScript static analysis; normalization and deterministic IDs; evidence contract and source-code, configuration and dependency collectors; evidence deduplication and pipeline; confidence contract, replaceable strategy architecture and Dempster-Shafer fusion; automated tests; demo repository; ground truth validation.
+- Planned at the time: Risk Engine, Cryptographic Knowledge Graph, PQC Decision Engine, Migration Intelligence, Runtime Observation, Shadow Detection, Cryptographic Drift Detection, CBOM generation, React dashboard, executive posture view, migration planner.
+- Test baseline at the time: **74 passed** (confidence 36, contract 10, discovery 15, evidence 13), across `tests/test_confidence.py`, `tests/test_contracts.py`, `tests/test_discovery.py` and `tests/test_evidence.py`.
+- Setup at the time: `uv venv`, `uv pip install pytest`, `pytest`.
+
+Of the items then planned, the Risk Engine, PQC Decision Engine, migration guidance, runtime observation, static/runtime comparison (including shadow-crypto candidates), drift detection, backend API and React dashboard have since been implemented. The knowledge graph and CBOM have not.
+
+---
+
+# Appendix B — Historical Design Proposals (Pre-Implementation)
+
+> **Historical record — not current.** The sections below are the original pre-implementation design proposals, preserved verbatim apart from heading levels. Several were later implemented differently. Notably:
+> - The Risk Engine was implemented as a severity × contextual-priority matrix with Mosca-based quantum urgency, not the weighted sum shown below (see [Risk Engine](#risk-engine-ecdat_risk_v1)).
+> - The Risk Engine, PQC Engine, runtime layer, static/runtime comparison, drift detection, dashboard and backend now exist (see Part III).
+> - The knowledge graph and CBOM remain unimplemented.
+> - Of the "technology direction" table, Tree-sitter, Semgrep, NetworkX, PostgreSQL, CycloneDX and certificate analysis via OpenSSL are not used.
+>
+> Use Part I and Part III for the current state.
+
+## Planned Risk Engine
 
 The next major implementation layer is the Risk Engine.
 
@@ -1305,7 +1647,7 @@ A proposed prototype weighting is:
 
 These are prototype parameters and should be calibrated later.
 
-# 50. Mosca Urgency
+## Mosca Urgency
 
 The proposed quantum urgency model uses:
 
@@ -1322,7 +1664,7 @@ It must not be presented as a prediction of when a cryptographically relevant qu
 
 The value of Z must remain configurable.
 
-# 51. Planned PQC Engine
+## Planned PQC Engine
 
 The PQC Decision Engine will eventually connect cryptographic findings to migration recommendations.
 
@@ -1365,7 +1707,7 @@ Recommendations should consider:
 - Application semantics
 - Migration constraints
 
-# 52. Planned Runtime Layer
+## Planned Runtime Layer
 
 The Runtime Layer will eventually provide empirical observations.
 
@@ -1385,7 +1727,7 @@ The runtime observer must not:
 
 The purpose is to observe cryptographic behavior, not inspect confidential application data.
 
-# 53. Static Versus Runtime Consistency
+## Static Versus Runtime Consistency
 
 One of the important future intelligence capabilities is comparison between static and runtime observations.
 
@@ -1405,7 +1747,7 @@ Static versus runtime mismatch
 
 This can become a shadow finding or configuration drift signal.
 
-# 54. Planned Cryptographic Drift Detection
+## Planned Cryptographic Drift Detection
 
 Future versions should compare snapshots over time.
 
@@ -1431,7 +1773,7 @@ Potential drift examples:
 
 Drift detection should distinguish meaningful cryptographic changes from harmless repository changes.
 
-# 55. Planned Shadow Detection
+## Planned Shadow Detection
 
 Shadow detection is intended to identify cryptographic behavior that exists outside the expected static inventory.
 
@@ -1449,7 +1791,7 @@ Shadow cryptographic usage detected
 
 This is one of the important future demonstrations because it directly illustrates the value of combining multiple evidence sources.
 
-# 56. Planned Cryptographic Knowledge Graph
+## Planned Cryptographic Knowledge Graph
 
 Future versions will represent relationships between:
 - Assets
@@ -1487,7 +1829,7 @@ Application
 
 The graph will allow relationships to be inspected rather than showing isolated findings.
 
-# 57. Planned CBOM
+## Planned CBOM
 
 ECDAT is intended to support Cryptography Bill of Materials generation.
 
@@ -1503,7 +1845,7 @@ The intended direction is CycloneDX compatible CBOM output.
 
 CBOM generation is not currently implemented in the MVP.
 
-# 58. Planned Dashboard
+## Planned Dashboard
 
 The planned frontend uses:
 - React
@@ -1525,7 +1867,7 @@ Potential dashboard views include:
 
 The frontend should consume backend contracts rather than directly depending on analysis implementation details.
 
-# 59. Planned Backend
+## Planned Backend
 
 The intended backend technology is:
 - Python
@@ -1543,43 +1885,7 @@ The backend will eventually coordinate:
 
 The current repository may contain backend scaffolding, but the complete backend integration is not yet the primary implemented workflow.
 
-# 60. Local First Architecture
-
-ECDAT is intended to follow a local first model.
-
-The long term architecture is:
-
-```text
-User Machine
-    │
-    ├── React Dashboard
-    │
-    ├── FastAPI Local Server
-    │
-    ├── Analysis Engine
-    │
-    ├── Evidence Engine
-    │
-    ├── Confidence Engine
-    │
-    ├── Risk Engine
-    │
-    ├── PQC Engine
-    │
-    └── Local Database
-```
-
-The important security principle is:
-
-> ECDAT comes to the data, not the data to ECDAT.
-
-Enterprise source code should not need to be uploaded to an external service simply to perform cryptographic analysis.
-
-Local first is a design choice and security advantage.
-
-It should not be described as an entirely new concept by itself.
-
-# 61. Current Technology Direction
+## Current Technology Direction
 
 The intended technology stack is:
 
@@ -1602,253 +1908,3 @@ The intended technology stack is:
 | Environment | uv |
 
 Technology choices can evolve, but module boundaries should remain stable.
-
-# 62. Code Quality Principles
-
-The project should follow:
-- Single responsibility
-- Clear interfaces
-- Small modules
-- Deterministic behavior
-- Explicit contracts
-- Testable components
-- Replaceable strategies
-- Minimal coupling
-- Clear ownership boundaries
-
-Avoid:
-- Large monolithic files
-- Hidden global state
-- Hardcoded business decisions inside scanners
-- Confidence calculations inside discovery
-- Risk calculations inside confidence
-- PQC decisions inside risk
-- Direct UI dependencies inside analysis code
-
-# 63. What Each Layer Should Answer
-
-A useful mental model for the team is:
-
-### Discovery
-"What cryptography did we find?"
-
-### Evidence
-"What observations support this finding?"
-
-### Confidence
-"How strongly do those observations support it?"
-
-### Risk
-"How dangerous or urgent is it?"
-
-### PQC
-"What migration direction is appropriate?"
-
-### Runtime
-"What cryptography is actually being observed?"
-
-### Drift
-"What changed?"
-
-### Graph
-"How are all these entities related?"
-
-### Dashboard
-"How do we communicate the intelligence?"
-
-# 68. MVP Strategy
-
-The goal is not to build every feature of a commercial cryptographic management platform.
-
-The goal is to build one technically convincing end to end workflow.
-
-The recommended MVP demonstration is:
-
-```text
-Repository
-    ↓
-Cryptographic discovery
-    ↓
-Evidence collection
-    ↓
-Evidence inspection
-    ↓
-Confidence calculation
-    ↓
-Risk prioritization
-    ↓
-PQC recommendation
-    ↓
-Clear dashboard explanation
-```
-
-A smaller workflow that works reliably is more valuable than many incomplete features.
-
-# 69. Important Non Goals
-
-The project should not attempt to become everything at once.
-
-Current non goals include:
-- Full enterprise scanning of every programming language
-- Complete arbitrary binary analysis
-- Production runtime instrumentation for every infrastructure platform
-- Custom cryptographic implementation
-- Custom PQC implementation
-- Proprietary machine learning model for the MVP
-- Replacing every commercial cryptographic management platform
-- Opaque AI generated confidence scores
-
-# 70. Research Positioning
-
-ECDAT should be positioned carefully.
-
-Individual capabilities such as:
-- Cryptographic discovery
-- CBOM
-- Runtime monitoring
-- Cryptographic graphs
-- PQC migration
-- Drift detection
-- AI assisted analysis
-
-may already exist in research or commercial systems.
-
-The project's technical contribution is therefore not:
-
-> We invented cryptographic discovery.
-
-Instead, the stronger positioning is:
-
-> ECDAT integrates heterogeneous cryptographic evidence into an auditable intelligence workflow where findings carry provenance, confidence, uncertainty, conflict information, risk context, and migration guidance.
-
-Novelty claims should always be made carefully and supported by research.
-
-# 71. Important Terminology
-
-### Finding
-
-A normalized cryptographic observation produced by Discovery.
-
-### Evidence
-
-An observable fact supporting or contextualizing a finding.
-
-### Evidence Source
-
-The origin of evidence.
-
-Examples:
-- `SOURCE_CODE`
-- `CONFIGURATION`
-- `DEPENDENCY`
-- `CERTIFICATE`
-- `RUNTIME`
-
-### Confidence
-
-The strength of evidential support for a finding.
-
-### Risk
-
-The potential security consequence or urgency associated with a finding.
-
-### Uncertainty
-
-Evidence that has not been committed to either the hypothesis or its negation.
-
-### Conflict
-
-Evidence that supports contradictory propositions.
-
-### Shadow Finding
-
-A finding observed by one evidence source but absent from the expected inventory.
-
-### Drift
-
-A meaningful change in cryptographic state between observations or snapshots.
-
-### CBOM
-
-Cryptography Bill of Materials.
-
-### PQC
-
-Post Quantum Cryptography.
-
-# 72. Current Important Design Decisions
-
-The following decisions have intentionally been made.
-
-- Discovery is separate from Evidence.
-- Evidence is separate from Confidence.
-- Confidence is separate from Risk.
-- Confidence uses a replaceable strategy interface.
-- Dempster Shafer is the MVP confidence strategy.
-- Confidence is evidence based rather than probability based.
-- Missing evidence represents uncertainty.
-- Dependency evidence represents capability rather than proof of usage.
-- Multiple observations from the same source are not treated as independent by default.
-- Conflict is explicitly measured.
-- High conflict causes conservative classification demotion.
-- Prototype parameters are documented as calibration parameters.
-- Machine learning is not hardwired into the Confidence Engine.
-
-These decisions should not be changed casually.
-
-# 73. Current Test Requirement
-
-Before creating a pull request or committing significant work:
-
-```bash
-pytest
-```
-
-All tests should pass.
-
-Current baseline:
-
-```text
-74 passed
-```
-
-If the test count changes because new tests were intentionally added, document the reason.
-
-If an existing test fails:
-- Do not simply delete the test.
-- Do not weaken the assertion without understanding why.
-- Do not ignore the failure.
-- Investigate the implementation or the test assumption.
-
-# 76. Quick Start
-
-```bash
-git clone <repository>
-cd ecdat
-
-uv venv
-
-source .venv/bin/activate
-
-uv pip install pytest
-
-pytest
-```
-
-Expected current result:
-
-```text
-74 passed
-```
-
-Then read:
-- `README.md`
-- `docs/contracts/evidence_confidence_contract.md`
-- `docs/confidence_model.md`
-
-Then inspect:
-- `analysis/discovery/`
-- `analysis/intelligence/evidence/`
-- `analysis/intelligence/confidence/`
-- `tests/`
-- `demo_repository/`\n

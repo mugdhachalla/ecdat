@@ -15,6 +15,8 @@ Glenn Shafer (1976), "A Mathematical Theory of Evidence", Princeton University P
 
 from collections import defaultdict
 from dataclasses import dataclass
+import math
+from numbers import Real
 from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
 from analysis.intelligence.contracts.evidence_contract import EvidenceItem, EvidenceResult
@@ -30,6 +32,7 @@ FOCAL_H: FrozenSet[str] = frozenset({"H"})
 FOCAL_NOT_H: FrozenSet[str] = frozenset({"NOT_H"})
 FOCAL_THETA: FrozenSet[str] = frozenset({"H", "NOT_H"})
 EMPTY_SET: FrozenSet[str] = frozenset()
+FRAME_OF_DISCERNMENT: FrozenSet[str] = FOCAL_THETA
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,14 @@ class MassFunction:
     Basic Belief Assignment (BBA) mapping focal sets to evidential mass in [0, 1].
     
     Masses must sum to 1.0.
+
+    Validation (raises ValueError):
+    - every focal element must be a frozenset that is a subset of the frame
+      of discernment Θ = {H, NOT_H};
+    - every mass must be a finite real number (bool, NaN and ±inf rejected)
+      in [0, 1], within a 1e-9 tolerance;
+    - the empty set may not carry positive mass (closed-world Dempster rule);
+      a zero mass on it is dropped like any other zero mass.
     """
     masses: Dict[FrozenSet[str], float]
 
@@ -46,6 +57,19 @@ class MassFunction:
         cleaned = {}
         total = 0.0
         for focal, mass in self.masses.items():
+            if not isinstance(focal, frozenset) or not focal <= FRAME_OF_DISCERNMENT:
+                raise ValueError(
+                    f"Focal element {focal!r} must be a frozenset subset of "
+                    f"{sorted(FRAME_OF_DISCERNMENT)}"
+                )
+            if isinstance(mass, bool) or not isinstance(mass, Real):
+                raise ValueError(
+                    f"Mass for focal element {set(focal)} must be a real number, got {mass!r}"
+                )
+            if not math.isfinite(mass):
+                raise ValueError(f"Mass for focal element {set(focal)} must be finite, got {mass}")
+            if not focal and mass > 1e-9:
+                raise ValueError(f"The empty set cannot carry positive mass, got {mass}")
             if mass < -1e-9 or mass > 1.0 + 1e-9:
                 raise ValueError(f"Mass for focal element {focal} must be in [0, 1], got {mass}")
             val = max(0.0, min(1.0, float(mass)))
