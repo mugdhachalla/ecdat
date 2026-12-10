@@ -459,21 +459,3 @@ The following improvements are supported by repository specifications or existin
 
 Specification documents may include historical or planned wording. The source code and tested behavior are authoritative where a design document differs from implementation.
 
-## Contributing
-
-Use the existing tests and scenario evaluator when changing discovery, evidence, confidence, risk, PQC, migration, runtime, persistence, or API behavior.
-
-Before submitting a change:
-
-```bash
-pytest
-python3 validate_scenarios.py
-cd frontend && npm test
-cd frontend && npm run build
-```
-
-Keep contracts backward compatible, preserve deterministic behavior where it is part of the public result, and add tests for normal and edge cases.
-
-## License
-
-No license file or license declaration was found in this repository. Do not assume that third parties may reuse or distribute the project without explicit permission from the repository owner.
